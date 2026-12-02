@@ -305,9 +305,20 @@ export const toRequestMessages = (
   question: UserMessage,
   prefix?: AssistantMessage,
   thinking = prefix?.thinking ?? false,
-  latestReminder?: string
+  latestReminder?: string,
+  compressed?: { summary: string; covered: number }
 ): MessageParam[] => {
   const messages: MessageParam[] = []
+  // 真压缩：更早的 covered 轮原文不再发送，用一对 user/assistant 承载摘要以保持角色交替。
+  if (compressed) {
+    messages.push(
+      {
+        role: 'user',
+        content: `以下是此前对话的摘要（更早的原文已省略）：\n\n${compressed.summary}`,
+      },
+      { role: 'assistant', content: [{ type: 'text', text: '收到，我已了解此前对话的要点。' }] }
+    )
+  }
   let previousReminder: string | undefined
   const appendReminder = (reminder: string | undefined) => {
     // 仅在当前分支首次出现或内容变化时插入快照；缺少快照的消息保持原有内容。
@@ -316,7 +327,9 @@ export const toRequestMessages = (
       previousReminder = reminder
     }
   }
-  for (const [user, reply] of getContextRounds(history)) {
+  // 已被摘要覆盖的轮次丢掉原文，只保留摘要 + 最近若干轮 —— 否则等于没有压缩。
+  const keptRounds = getContextRounds(history).slice(compressed?.covered ?? 0)
+  for (const [user, reply] of keptRounds) {
     // 历史提问没有文字、附件也都没有 serverId 时，提问为空，连同回答一起省略。
     if (!user.content && toFileBlocks(user.files).length === 0) {
       continue

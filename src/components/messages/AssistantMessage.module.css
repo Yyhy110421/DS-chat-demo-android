@@ -108,6 +108,14 @@
   margin-left: auto;
 }
 
+/* 每条回答底部的 token 用量脚注 */
+.usage {
+  font: var(--dsw-font-markdown-small);
+  color: var(--dsw-alias-label-dimmed);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .summary {
   display: flex;
   align-items: center;

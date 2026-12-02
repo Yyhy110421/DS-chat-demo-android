@@ -9,3 +9,9 @@ build/
 .env.*
 !.env.example
 tmp/
+
+# build outputs / signing material (generated)
+deepseek-chat-demo.apk
+*.keystore
+android/assets/www/
+

@@ -4,6 +4,8 @@ import { memo } from 'react'
 import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
 import { describeReply } from '../../services/chat/describe.js'
 import { canContinueReply } from '../../services/chat/reply.js'
+import { formatUsageLabel } from '../../services/chat/usage.js'
+import { ContextUsageButton } from './ContextUsageButton.js'
 import { continueReply, regenerateReply } from '../../services/chat/store.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import type { AssistantMessage as AssistantMessageType } from '../../services/chat/types.js'
@@ -156,7 +158,12 @@ export const AssistantMessage = memo(function AssistantMessage({
                 regenerateReply(sessionId, message.id)
               }}
             />
+            <ContextUsageButton usage={message.usage} />
           </div>
+          {(() => {
+            const usageLabel = formatUsageLabel(message.usage)
+            return usageLabel ? <span className={styles.usage}>{usageLabel}</span> : null
+          })()}
           {isLast && canContinueReply(message) ? (
             <Button
               variant="outlined"

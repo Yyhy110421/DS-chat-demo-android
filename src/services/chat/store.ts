@@ -21,6 +21,7 @@ import {
   getDraft,
   prepareDraftMessage,
 } from './drafts.js'
+import { compressContext } from './compress.js'
 import { createLatestReminder } from './latestReminder.js'
 import {
   applyEvent,
@@ -1014,12 +1015,19 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         reply = { ...reply, latestReminder }
         updateReply(sessionId, reply)
         persist(sessionId)
+        // 真压缩：上下文过长时把更早的轮次换成摘要；失败则原样发送。
+        const historySummary = await compressContext(
+          prepared.history,
+          useSettings.getState().apiKey ?? '',
+          controller.signal
+        )
         const messages = toRequestMessages(
           prepared.history,
           prepared.question,
           prepared.prefix,
           initial.thinking ?? false,
-          latestReminder
+          latestReminder,
+          historySummary
         )
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',
