@@ -1136,7 +1136,7 @@ export const compressSessionNow = async (
   sessionId: string,
   covered: number,
   onProgress?: (done: number, total: number) => void
-): Promise<{ ok: boolean; error?: string }> => {
+): Promise<{ ok: boolean; error?: string; compressed?: { summary: string; covered: number } }> => {
   const session = getSession(sessionId)
   if (!session) return { ok: false, error: '找不到这个会话' }
   if (session.compressed && session.compressed.covered >= covered) {
@@ -1153,7 +1153,7 @@ export const compressSessionNow = async (
   if (!result.ok) return { ok: false, error: result.error }
   updateSession(sessionId, (current) => ({ ...current, compressed: result.result }))
   persist(sessionId)
-  return { ok: true }
+  return { ok: true, compressed: result.result }
 }
 
 /** 取消压缩：恢复把全部轮次原文发给模型 */

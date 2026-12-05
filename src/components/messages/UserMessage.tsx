@@ -1,7 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
-import { useIsMobile } from '../../app/viewport.js'
 import { IconEditOutline16 } from '../base/icons.js'
 import { getFileViewType, isImage } from '../../services/attachments.js'
 import { editMessage, retryUpload } from '../../services/chat/store.js'
@@ -18,6 +17,19 @@ import {
 import { MessageFile } from './MessageFile.js'
 import { CopyButton } from './CopyButton.js'
 import styles from './UserMessage.module.css'
+
+/** 找到最近的纵向滚动祖先，用于编辑前后保持位置不变 */
+const findScrollParent = (element: HTMLElement) => {
+  let parent = element.parentElement
+  while (parent) {
+    const style = window.getComputedStyle(parent)
+    if (/(auto|scroll)/.test(style.overflowY) && parent.scrollHeight > parent.clientHeight) {
+      return parent
+    }
+    parent = parent.parentElement
+  }
+  return null
+}
 
 export const UserMessage = memo(function UserMessage({
   sessionId,
@@ -43,7 +55,6 @@ export const UserMessage = memo(function UserMessage({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(message.content)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const isMobile = useIsMobile()
   const canSend = !busy && (draft.trim() !== '' || message.files.length > 0)
 
   useLayoutEffect(() => {
@@ -53,6 +64,20 @@ export const UserMessage = memo(function UserMessage({
       textarea.style.height = `${Math.min(textarea.scrollHeight, 202)}px`
     }
   }, [editing, draft])
+
+  // 进入编辑时手动聚焦并恢复滚动位置：autoFocus 会让移动端把聊天直接滚到最顶。
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current
+    if (!editing || !textarea) {
+      return
+    }
+    const scroller = findScrollParent(textarea)
+    const scrollTop = scroller?.scrollTop ?? 0
+    textarea.focus({ preventScroll: true })
+    if (scroller) {
+      scroller.scrollTop = scrollTop
+    }
+  }, [editing])
 
   const sendEdit = () => {
     if (canSend && ensureApiKey() && editMessage(sessionId, message.id, draft.trim())) {
@@ -86,7 +111,6 @@ export const UserMessage = memo(function UserMessage({
             ref={textareaRef}
             className={styles.textarea}
             aria-label={t('editMessage')}
-            autoFocus
             rows={1}
             value={draft}
             disabled={busy}
@@ -97,7 +121,7 @@ export const UserMessage = memo(function UserMessage({
               }
               if (event.key === 'Escape') {
                 setEditing(false)
-              } else if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !isMobile) {
+              } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                 event.preventDefault()
                 sendEdit()
               }

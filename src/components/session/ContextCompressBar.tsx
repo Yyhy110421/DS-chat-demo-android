@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react'
 import {
   CONTEXT_LIMIT,
   coveredCount,
+  estimateTokens,
   roundsTokens,
   type Compressed,
 } from '../../services/chat/compress.js'
@@ -20,19 +21,25 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const selectedRef = useRef<HTMLLabelElement>(null)
 
+  // 压缩成功后父组件可能还没拿到新 session，先用本地结果，面板立刻反映压缩状态
+  const [localCompressed, setLocalCompressed] = useState<Compressed | undefined>(undefined)
   const rounds = getContextRounds(session.messages)
-  const tokens = roundsTokens(rounds)
-  const percent = Math.min(100, Math.round((tokens / CONTEXT_LIMIT) * 100))
-  const autoKeep = coveredCount(rounds)
-  const compressed: Compressed | undefined = session.compressed
+  const compressed: Compressed | undefined = session.compressed ?? localCompressed
   const coveredTo = compressed?.covered ?? 0
+  const autoKeep = coveredCount(rounds)
+  /** 实际发给模型的量：已压缩的部分只算摘要，后面的轮次算原文 */
+  const tokens = compressed
+    ? estimateTokens(compressed.summary) + roundsTokens(rounds.slice(coveredTo))
+    : roundsTokens(rounds)
+  const percent = Math.min(100, Math.round((tokens / CONTEXT_LIMIT) * 100))
   /** 选中的压缩点永远不超过实际轮数，避免旧状态越界 */
   const target = Math.max(0, Math.min(picked, rounds.length))
 
   useEffect(() => {
-    const next = autoKeep > 0 ? autoKeep : Math.max(0, rounds.length - 1)
-    setPicked(next)
-  }, [rounds.length, autoKeep])
+    const base = autoKeep > 0 ? autoKeep : Math.max(0, rounds.length - 1)
+    // 压缩点必须落在已压缩轮次之后，否则按钮会一直是灰的
+    setPicked(Math.min(rounds.length, Math.max(base, coveredTo + 1)))
+  }, [rounds.length, autoKeep, coveredTo])
 
   // 列表倒序显示（最新在上），打开面板后把选中的那一行滚进视野
   useEffect(() => {
@@ -89,6 +96,7 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
         setProgress({ done, total })
       })
       if (result.ok) {
+        setLocalCompressed(result.compressed)
         setOpen(false)
       } else {
         setError(result.error || '摘要请求失败')
@@ -156,6 +164,7 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
                   disabled={busy}
                   onClick={() => {
                     clearCompressionNow(session.id)
+                    setLocalCompressed(undefined)
                     setOpen(false)
                   }}
                   style={{
@@ -180,29 +189,29 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
             ) : null}
             {/* 下面这块单独滚，按钮始终留在上面 */}
             <div style={{ marginTop: 10, flex: '1 1 auto', overflowY: 'auto', overscrollBehavior: 'contain' }}>
-              {rounds.length === 0 ? (
-                <div style={{ color: '#9a9aa2', padding: '12px 0' }}>还没有可压缩的对话</div>
+              {rounds.length - coveredTo <= 0 ? (
+                <div style={{ color: '#9a9aa2', padding: '12px 0' }}>
+                  {coveredTo > 0 ? '已经压缩过全部对话了' : '还没有可压缩的对话'}
+                </div>
               ) : (
-                Array.from(rounds)
-                  .map((_, reversed) => rounds.length - 1 - reversed)
+                // 已压缩的轮次不再列出：它们已经变成摘要，留着只会让人以为没压成功
+                Array.from({ length: rounds.length - coveredTo }, (_, reversed) => rounds.length - 1 - reversed)
                   .map((index) => {
                     const [user] = rounds[index]
-                    const done = index + 1 <= coveredTo
                     return (
                       <label
                         key={user.id}
                         ref={target === index + 1 ? selectedRef : undefined}
-                        style={{ ...row, cursor: done ? 'default' : 'pointer', opacity: done ? 0.45 : 1 }}
+                        style={row}
                       >
                         <input
                           type="radio"
                           name="compress-point"
-                          disabled={done}
                           checked={target === index + 1}
                           onChange={() => setPicked(index + 1)}
                         />
                         <span style={{ color: '#9a9aa2', fontSize: 12, flex: '0 0 52px' }}>
-                          第{index + 1}轮{done ? '·已压' : ''}
+                          第{index + 1}轮
                         </span>
                         <span
                           style={{

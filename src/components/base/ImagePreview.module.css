@@ -1,0 +1,28 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 48px 16px 24px;
+  background-color: rgba(0, 0, 0, 0.82);
+  overscroll-behavior: contain;
+}
+
+.image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.14);
+}

@@ -43,7 +43,8 @@ export const useFileView = (source: File | string, name: string) => {
 
   const url = state?.source === source && state.type === type ? state.url : undefined
   const image = isImage(type)
-  const openInTab = type === 'application/pdf' || (image && type !== 'image/svg+xml')
-  const action = openInTab ? { target: '_blank', rel: 'noreferrer' } : { download: name }
-  return { url, image, link: url ? { href: url, ...action } : undefined }
+  // 图片改在应用内预览：WebView 里 target="_blank" 会新开标签且没有返回路径。
+  const action =
+    type === 'application/pdf' ? { target: '_blank', rel: 'noreferrer' } : { download: name }
+  return { url, image, link: url && !image ? { href: url, ...action } : undefined }
 }

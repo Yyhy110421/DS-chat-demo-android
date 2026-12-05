@@ -1,11 +1,12 @@
 import clsx from 'clsx'
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { useUploads, type UploadTask } from '../../services/attachments.js'
 import type { DraftAttachment } from '../../services/chat/drafts.js'
 import { IconCloseFill14, IconRefreshOutline16 } from '../base/icons.js'
 import { Tooltip } from '../base/Tooltip.js'
 import { FileCard } from '../files/FileCard.js'
+import { ImagePreview } from '../base/ImagePreview.js'
 import { useFileView } from '../files/useFileView.js'
 import styles from './ChatInput.module.css'
 
@@ -50,6 +51,7 @@ const AttachmentItem = ({
 }) => {
   const t = useTranslate()
   const { image, url, link } = useFileView(item.file, item.file.name)
+  const [previewing, setPreviewing] = useState(false)
   const task = useUploads((state) => state.tasks[item.id] ?? UPLOADING)
   const status = task.status
   const error = task.status === 'error' ? t(task.error.key, task.error.params) : undefined
@@ -65,7 +67,21 @@ const AttachmentItem = ({
       className={clsx(styles.attachment, failed && styles.attachmentFailed)}
       title={error ?? item.file.name}
     >
-      {link && status === 'done' ? <a {...link}>{preview}</a> : preview}
+      {url && status === 'done' ? (
+        <button
+          type="button"
+          className={styles.previewButton}
+          aria-label={item.file.name}
+          onClick={() => setPreviewing(true)}
+        >
+          {preview}
+        </button>
+      ) : (
+        preview
+      )}
+      {previewing && url ? (
+        <ImagePreview url={url} name={item.file.name} onClose={() => setPreviewing(false)} />
+      ) : null}
       {status === 'uploading' ? <div className={styles.uploading} /> : null}
       {failed && retry ? (
         <Tooltip content={retryLabel}>

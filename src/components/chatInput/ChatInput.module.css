@@ -330,3 +330,14 @@
     cursor: not-allowed;
   }
 }
+
+/* 图片缩略图：点击在当前页预览，不用 &lt;a&gt; 新开标签 */
+.previewButton {
+  display: contents;
+  cursor: zoom-in;
+}
+
+.previewButton:focus-visible img {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}

@@ -7,6 +7,7 @@ import { IconPhotoErrorFill20, IconRefreshOutline16 } from '../base/icons.js'
 import { Tooltip } from '../base/Tooltip.js'
 import { FileCard } from '../files/FileCard.js'
 import { useFileView } from '../files/useFileView.js'
+import { ImagePreview } from '../base/ImagePreview.js'
 import styles from './MessageFile.module.css'
 
 /** 历史或失效附件的补传状态：只在还没有 serverId 时显示 */
@@ -35,6 +36,7 @@ export const MessageFile = ({
 }) => {
   const t = useTranslate()
   const { image, url, link } = useFileView(file.id, file.name)
+  const [previewing, setPreviewing] = useState(false)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const upload = useUploadState(file)
   const uploading = upload?.status === 'uploading'
@@ -112,11 +114,21 @@ export const MessageFile = ({
       )
     }
 
-    // 正常态：链接到原件
-    return link ? (
-      <a className={clsx(styles.image, styles.imageThumb)} {...link} title={file.name}>
-        {preview}
-      </a>
+    // 正常态：点开在当前页预览，避免 WebView 里新开标签退不回来
+    return url ? (
+      <>
+        <button
+          type="button"
+          className={clsx(styles.image, styles.imageThumb)}
+          aria-label={file.name}
+          onClick={() => setPreviewing(true)}
+        >
+          {preview}
+        </button>
+        {previewing ? (
+          <ImagePreview url={url} name={file.name} onClose={() => setPreviewing(false)} />
+        ) : null}
+      </>
     ) : (
       // 原件还没加载出来（极短暂）
       <div className={styles.image} />
