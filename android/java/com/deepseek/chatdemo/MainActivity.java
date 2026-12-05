@@ -3,20 +3,33 @@ package com.deepseek.chatdemo;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.KeyEvent;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+
 public class MainActivity extends Activity {
 
     /** WebView 拉起系统文件选择器用的请求码。 */
     private static final int REQUEST_FILE_CHOOSER = 1001;
+
+    /** 注入到页面里的 JS 桥名字，前端用 window.DSNative 取它。 */
+    private static final String BRIDGE_NAME = "DSNative";
 
     private WebView webView;
     /** 等待系统文件选择器回调的 JS 端句柄；同一时刻只允许一个。 */
@@ -47,6 +60,9 @@ public class MainActivity extends Activity {
 
         webView.setWebViewClient(new WebViewClient());
 
+        // 关键：WebView 自带下载管理器缺失，导出 ZIP/图片时页面只能把字节交进来由原生写盘。
+        webView.addJavascriptInterface(new NativeBridge(), BRIDGE_NAME);
+
         // 关键：WebView 默认不处理 <input type="file">。
         // 不重写 onShowFileChooser，页面里的「上传」按钮点了就毫无反应。
         webView.setWebChromeClient(new WebChromeClient() {
@@ -75,9 +91,65 @@ public class MainActivity extends Activity {
                     return false;
                 }
             }
+
+            // 关键：页面里的 JS 报错默认不进 logcat，导出失败时无从排查。
+            // 把 console 全部转给 logcat（tag=DSConsole），adb logcat -s DSConsole 即可看到原因。
+            @Override
+            public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
+                android.util.Log.i("DSConsole", message.messageLevel() + " "
+                        + message.message() + " @" + message.sourceId() + ":" + message.lineNumber());
+                return true;
+            }
         });
 
         webView.loadUrl("file:///android_asset/www/index.html");
+    }
+
+    /**
+     * 前端 saveBlob() 的落盘通道：把 base64 字节写进系统「下载」目录。
+     * Android 10 起走 MediaStore（无需存储权限），更老的系统直接写公共目录。
+     */
+    private class NativeBridge {
+
+        @JavascriptInterface
+        public String saveFile(String base64, String name, String mime) {
+            try {
+                byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                String type = (mime == null || mime.isEmpty()) ? "application/octet-stream" : mime;
+                String safeName = (name == null || name.isEmpty()) ? "download.bin" : name;
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, type);
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) {
+                        return "error:insert";
+                    }
+                    OutputStream out = getContentResolver().openOutputStream(uri);
+                    if (out == null) {
+                        return "error:stream";
+                    }
+                    out.write(data);
+                    out.close();
+                    values.clear();
+                    values.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContentResolver().update(uri, values, null, null);
+                } else {
+                    File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    if (!dir.exists() && !dir.mkdirs()) {
+                        return "error:mkdir";
+                    }
+                    FileOutputStream out = new FileOutputStream(new File(dir, safeName));
+                    out.write(data);
+                    out.close();
+                }
+                return "ok:" + safeName;
+            } catch (Exception e) {
+                return "error:" + e;
+            }
+        }
     }
 
     @Override

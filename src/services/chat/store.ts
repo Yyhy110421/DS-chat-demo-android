@@ -21,7 +21,7 @@ import {
   getDraft,
   prepareDraftMessage,
 } from './drafts.js'
-import { compressContext } from './compress.js'
+import { compressContext, compressUpToResult } from './compress.js'
 import { createLatestReminder } from './latestReminder.js'
 import {
   applyEvent,
@@ -1019,8 +1019,13 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         const historySummary = await compressContext(
           prepared.history,
           useSettings.getState().apiKey ?? '',
-          controller.signal
+          controller.signal,
+          getSession(sessionId)?.compressed
         )
+          if (historySummary && historySummary !== getSession(sessionId)?.compressed) {
+            updateSession(sessionId, (session) => ({ ...session, compressed: historySummary }))
+            persist(sessionId)
+          }
         const messages = toRequestMessages(
           prepared.history,
           prepared.question,
@@ -1124,4 +1129,37 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
     }))
     persist(sessionId)
   }
+}
+
+/** 手动压缩：把前 covered 轮换成摘要并落库；被覆盖的原文只给用户看，不再发给模型 */
+export const compressSessionNow = async (
+  sessionId: string,
+  covered: number
+): Promise<{ ok: boolean; error?: string }> => {
+  const session = getSession(sessionId)
+  if (!session) return { ok: false, error: '找不到这个会话' }
+  if (session.compressed && session.compressed.covered >= covered) {
+    return { ok: false, error: `第 ${covered} 轮之前已经压缩过了` }
+  }
+  const result = await compressUpToResult(
+    session.messages,
+    useSettings.getState().apiKey ?? '',
+    new AbortController().signal,
+    covered,
+    session.compressed
+  )
+  if (!result.ok) return { ok: false, error: result.error }
+  updateSession(sessionId, (current) => ({ ...current, compressed: result.result }))
+  persist(sessionId)
+  return { ok: true }
+}
+
+/** 取消压缩：恢复把全部轮次原文发给模型 */
+export const clearCompressionNow = (sessionId: string): void => {
+  updateSession(sessionId, (session) => {
+    const next = { ...session }
+    delete next.compressed
+    return next
+  })
+  persist(sessionId)
 }

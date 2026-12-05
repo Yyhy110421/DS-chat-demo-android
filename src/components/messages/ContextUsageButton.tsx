@@ -82,17 +82,7 @@ export const ContextUsageButton = memo(function ContextUsageButton({ usage }: { 
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#6b6b73' }}>
                 <IconCoins16 />
                 <span style={{ fontWeight: 600, color: '#111111' }}>本轮消耗额度</span>
-                <span
-                  style={{
-                    padding: '1px 6px',
-                    borderRadius: 999,
-                    background: '#f2f3f5',
-                    color: '#8b8b93',
-                    fontSize: 11,
-                  }}
-                >
-                  免费
-                </span>
+                
               </span>
               <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                 {snapshot ? formatCost(snapshot.cost) : '--'}

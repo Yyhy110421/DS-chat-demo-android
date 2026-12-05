@@ -36,6 +36,7 @@ import { showToast } from '../base/toastState.js'
 import { ApiKeyConfirm, ApiKeyField, useApiKeyEditor } from './ApiKeyField.js'
 import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
 import styles from './Settings.module.css'
+import { saveBlob } from '../../utils/saveBlob.js'
 
 /**
  * 设置弹窗：分「通用设置」（主题、语言、朗读音色、位置）与「数据管理」（API Key、导入、导出、删除）。
@@ -569,18 +570,16 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
   const empty = useChatStore((state) => state.sessions.length === 0)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<Status>(null)
+  const [saved, setSaved] = useState('')
 
   const onExport = async () => {
     setBusy(true)
     setStatus(null)
+    setSaved('')
     try {
       const { name, blob } = await exportHistory()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = name
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      const method = await saveBlob(blob, name)
+      setSaved(t('historyExportSaved', { name, method }))
     } catch (error) {
       setStatus(errorStatus('historyExportFailed', error))
     } finally {
@@ -591,7 +590,7 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
   return (
     <SettingCell
       label={t('exportAllLabel')}
-      description={t('historyExportDescription')}
+      description={saved || t('historyExportDescription')}
       status={status}
       action={
         <Button

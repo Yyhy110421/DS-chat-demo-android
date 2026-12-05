@@ -12,6 +12,9 @@ tmp/
 
 # build outputs / signing material (generated)
 deepseek-chat-demo.apk
+deepseek-chat-demo-v*.apk
 *.keystore
 android/assets/www/
 
+# tooling state
+.dsh-vision-router/

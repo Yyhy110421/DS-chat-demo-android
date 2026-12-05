@@ -116,6 +116,8 @@ export type Session = {
   messages: Message[]
   /** undefined 表示线性消息列表；null 表示空会话。 */
   rootMessageId?: string | null
+  /** 上下文压缩结果：前 covered 轮的原文不再发给模型，但界面上仍然完整显示 */
+  compressed?: { summary: string; covered: number }
 }
 
 /** 会话列表元数据；消息只在打开会话时加载。 */

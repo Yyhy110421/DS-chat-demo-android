@@ -71,5 +71,5 @@ if (-not (Test-Path $ks)) {
 if ($LASTEXITCODE -ne 0) { throw 'apksigner failed' }
 & "$bt\apksigner.bat" verify --print-certs "$out\deepseek-chat-demo.apk"
 
-Copy-Item "$out\deepseek-chat-demo.apk" "$root\deepseek-chat-demo.apk" -Force
-Get-Item "$root\deepseek-chat-demo.apk" | Select-Object FullName,Length | Format-List
+Copy-Item "$out\deepseek-chat-demo.apk" "$root\deepseek-chat-demo-v1.6.apk" -Force
+Get-Item "$root\deepseek-chat-demo-v1.6.apk" | Select-Object FullName,Length | Format-List
