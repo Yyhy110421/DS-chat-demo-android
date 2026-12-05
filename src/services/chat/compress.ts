@@ -12,10 +12,12 @@ export const KEEP_TOKENS = 100_000
 /** 兼容旧引用：自动压缩阈值 */
 export const COMPRESS_THRESHOLD = CONTEXT_LIMIT
 /**
- * 单次摘要请求的输入预算（估算 token）。模型上限约 104 万 token，
- * 但一次性把一千多轮塞进一条消息必然超限，所以必须分段摘要、逐段合并。
+ * 单次摘要请求的输入预算（估算 token）。接口对单条 user 消息有 32768 token 的硬上限，
+ * 超了直接回 "user input too long"，所以留足余量分段摘要、逐段合并。
  */
-export const SUMMARY_CHUNK_TOKENS = 60_000
+export const SUMMARY_CHUNK_TOKENS = 20_000
+/** 每段摘要文本的字符上限，防止估算偏低时又撞上单条消息上限 */
+const SUMMARY_CHUNK_CHARS = 20_000
 
 const SUMMARY_SYSTEM = [
   '你负责压缩对话上下文：把给定的对话整理成一份可以继续对话的摘要。',
@@ -104,7 +106,7 @@ const requestSummary = async (
   rounds: Rounds,
   signal: AbortSignal
 ): Promise<string> => {
-  const transcript = roundText(rounds, SUMMARY_CHUNK_TOKENS)
+  const transcript = roundText(rounds, SUMMARY_CHUNK_CHARS)
   const content = previous
     ? `已有的摘要：\n${previous}\n\n以下是需要并入摘要的新对话：\n\n${transcript}`
     : transcript
@@ -140,16 +142,41 @@ const errorText = (error: unknown): string => {
   return text.trim().slice(0, 500) || '摘要请求失败'
 }
 
+/** 摘要一段；失败时（多半是这一段还是太长）对半拆开重试，最多拆 4 层 */
+const summarizeChunk = async (
+  apiKey: string,
+  previous: string,
+  rounds: Rounds,
+  signal: AbortSignal,
+  depth = 0
+): Promise<string> => {
+  try {
+    const part = await requestSummary(apiKey, previous, rounds, signal)
+    if (!part) throw new Error('模型没有返回摘要内容')
+    return part
+  } catch (error) {
+    if (signal.aborted) throw error
+    if (depth >= 4 || rounds.length <= 1) throw error
+    const mid = Math.ceil(rounds.length / 2)
+    const left = await summarizeChunk(apiKey, previous, rounds.slice(0, mid), signal, depth + 1)
+    return summarizeChunk(apiKey, left, rounds.slice(mid), signal, depth + 1)
+  }
+}
+
+/** 摘要进度：(已完成段数, 总段数) */
+export type CompressProgress = (done: number, total: number) => void
+
 /**
  * 把前 covered 轮交给模型摘要（已有摘要做增量合并），结果带失败原因。
- * 待摘要内容按 SUMMARY_CHUNK_TOKENS 分段逐段合并，避免一次性超模型上下文上限。
+ * 待摘要内容按 SUMMARY_CHUNK_TOKENS 分段逐段合并，单段失败自动对半拆开重试。
  */
 export const compressUpToResult = async (
   history: Message[],
   apiKey: string,
   signal: AbortSignal,
   covered: number,
-  previous?: Compressed
+  previous?: Compressed,
+  onProgress?: CompressProgress
 ): Promise<CompressResult> => {
   const rounds = getContextRounds(history)
   if (covered <= 0 || covered > rounds.length) {
@@ -164,10 +191,10 @@ export const compressUpToResult = async (
   try {
     let summary = previous?.summary ?? ''
     const chunks = chunkRounds(fresh)
-    for (const chunk of chunks) {
-      const part = await requestSummary(apiKey, summary, chunk, signal)
-      if (!part) throw new Error('模型没有返回摘要内容')
-      summary = part
+    onProgress?.(0, chunks.length)
+    for (let index = 0; index < chunks.length; index += 1) {
+      summary = await summarizeChunk(apiKey, summary, chunks[index], signal)
+      onProgress?.(index + 1, chunks.length)
     }
     return { ok: true, result: { summary, covered } }
   } catch (error) {

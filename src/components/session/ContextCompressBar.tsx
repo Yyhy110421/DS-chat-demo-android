@@ -17,6 +17,7 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
   const [picked, setPicked] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const selectedRef = useRef<HTMLLabelElement>(null)
 
   const rounds = getContextRounds(session.messages)
@@ -25,6 +26,8 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
   const autoKeep = coveredCount(rounds)
   const compressed: Compressed | undefined = session.compressed
   const coveredTo = compressed?.covered ?? 0
+  /** 选中的压缩点永远不超过实际轮数，避免旧状态越界 */
+  const target = Math.max(0, Math.min(picked, rounds.length))
 
   useEffect(() => {
     const next = autoKeep > 0 ? autoKeep : Math.max(0, rounds.length - 1)
@@ -38,7 +41,7 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
       selectedRef.current?.scrollIntoView({ block: 'center' })
     }, 30)
     return () => window.clearTimeout(timer)
-  }, [open, picked, rounds.length])
+  }, [open, target, rounds.length])
 
   const mask: CSSProperties = {
     position: 'fixed',
@@ -49,11 +52,12 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
   const panel: CSSProperties = {
     position: 'fixed',
     left: '50%',
-    bottom: 24,
-    transform: 'translateX(-50%)',
+    top: '50%',
+    transform: 'translate(-50%, -50%)',
     width: 'min(92vw, 460px)',
-    maxHeight: '72vh',
-    overflowY: 'auto',
+    maxHeight: '84vh',
+    display: 'flex',
+    flexDirection: 'column',
     boxSizing: 'border-box',
     padding: '16px 18px',
     borderRadius: 18,
@@ -74,13 +78,16 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
     cursor: 'pointer',
   }
 
-  const canPick = picked > 0 && picked > coveredTo
+  const canPick = target > 0 && target > coveredTo
 
   const compress = async () => {
     setBusy(true)
     setError('')
+    setProgress(null)
     try {
-      const result = await compressSessionNow(session.id, picked)
+      const result = await compressSessionNow(session.id, target, (done, total) => {
+        setProgress({ done, total })
+      })
       if (result.ok) {
         setOpen(false)
       } else {
@@ -90,6 +97,7 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setBusy(false)
+      setProgress(null)
     }
   }
 
@@ -113,17 +121,65 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
       </button>
       {open ? (
         <>
-          <div style={mask} onClick={() => setOpen(false)} />
+          <div style={mask} onClick={() => (busy ? undefined : setOpen(false))} />
           <div style={panel} role="dialog" aria-label="压缩上下文">
+            {/* 顶部：标题 + 主按钮，不用滚到底就能点到 */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
               <span style={{ fontWeight: 600 }}>压缩上下文</span>
               <span style={{ color: '#9a9aa2', fontSize: 12 }}>{percent}% / 100万</span>
             </div>
-            <div style={{ color: '#9a9aa2', fontSize: 12, marginTop: 4 }}>
+            <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
+              <button
+                type="button"
+                disabled={busy || !canPick}
+                onClick={compress}
+                style={{
+                  flex: '1 1 auto',
+                  border: 'none',
+                  borderRadius: 12,
+                  padding: '10px 0',
+                  background: busy || !canPick ? '#c9c9d1' : '#4d6bfe',
+                  color: '#ffffff',
+                  fontSize: 14,
+                  cursor: busy || !canPick ? 'default' : 'pointer',
+                }}
+              >
+                {busy
+                  ? progress && progress.total > 0
+                    ? `压缩中 ${progress.done}/${progress.total} 段…`
+                    : '压缩中…'
+                  : `压缩前 ${target} 轮，保留 ${Math.max(0, rounds.length - target)} 轮`}
+              </button>
+              {compressed ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    clearCompressionNow(session.id)
+                    setOpen(false)
+                  }}
+                  style={{
+                    border: '1px solid #e4e4ea',
+                    background: '#ffffff',
+                    borderRadius: 12,
+                    padding: '10px 14px',
+                    color: '#6b6b73',
+                    cursor: busy ? 'default' : 'pointer',
+                  }}
+                >
+                  取消压缩
+                </button>
+              ) : null}
+            </div>
+            <div style={{ color: '#9a9aa2', fontSize: 12, marginTop: 8 }}>
               选一处，它之前的对话会换成摘要：摘要发给模型，原文你自己还能看到。到 100 万 token 会自动压到最近十条对话内。
               {coveredTo > 0 ? ` 已压缩到第 ${coveredTo} 轮。` : ''}
             </div>
-            <div style={{ marginTop: 10 }}>
+            {error ? (
+              <div style={{ color: '#d03050', fontSize: 12, marginTop: 8, wordBreak: 'break-word' }}>{error}</div>
+            ) : null}
+            {/* 下面这块单独滚，按钮始终留在上面 */}
+            <div style={{ marginTop: 10, flex: '1 1 auto', overflowY: 'auto', overscrollBehavior: 'contain' }}>
               {rounds.length === 0 ? (
                 <div style={{ color: '#9a9aa2', padding: '12px 0' }}>还没有可压缩的对话</div>
               ) : (
@@ -135,14 +191,14 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
                     return (
                       <label
                         key={user.id}
-                        ref={picked === index + 1 ? selectedRef : undefined}
+                        ref={target === index + 1 ? selectedRef : undefined}
                         style={{ ...row, cursor: done ? 'default' : 'pointer', opacity: done ? 0.45 : 1 }}
                       >
                         <input
                           type="radio"
                           name="compress-point"
                           disabled={done}
-                          checked={picked === index + 1}
+                          checked={target === index + 1}
                           onChange={() => setPicked(index + 1)}
                         />
                         <span style={{ color: '#9a9aa2', fontSize: 12, flex: '0 0 52px' }}>
@@ -162,47 +218,6 @@ export const ContextCompressBar = ({ session }: { session: Session }) => {
                     )
                   })
               )}
-            </div>
-            {error ? (
-              <div style={{ color: '#d03050', fontSize: 12, marginTop: 8, wordBreak: 'break-word' }}>{error}</div>
-            ) : null}
-            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-              <button
-                type="button"
-                disabled={busy || !canPick}
-                onClick={compress}
-                style={{
-                  flex: '1 1 auto',
-                  border: 'none',
-                  borderRadius: 12,
-                  padding: '10px 0',
-                  background: busy || !canPick ? '#c9c9d1' : '#4d6bfe',
-                  color: '#ffffff',
-                  fontSize: 14,
-                  cursor: busy || !canPick ? 'default' : 'pointer',
-                }}
-              >
-                {busy ? '压缩中…' : `压缩前 ${picked} 轮`}
-              </button>
-              {compressed ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearCompressionNow(session.id)
-                    setOpen(false)
-                  }}
-                  style={{
-                    border: '1px solid #e4e4ea',
-                    background: '#ffffff',
-                    borderRadius: 12,
-                    padding: '10px 14px',
-                    color: '#6b6b73',
-                    cursor: 'pointer',
-                  }}
-                >
-                  取消压缩
-                </button>
-              ) : null}
             </div>
           </div>
         </>

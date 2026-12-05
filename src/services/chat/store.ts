@@ -1134,7 +1134,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
 /** 手动压缩：把前 covered 轮换成摘要并落库；被覆盖的原文只给用户看，不再发给模型 */
 export const compressSessionNow = async (
   sessionId: string,
-  covered: number
+  covered: number,
+  onProgress?: (done: number, total: number) => void
 ): Promise<{ ok: boolean; error?: string }> => {
   const session = getSession(sessionId)
   if (!session) return { ok: false, error: '找不到这个会话' }
@@ -1146,7 +1147,8 @@ export const compressSessionNow = async (
     useSettings.getState().apiKey ?? '',
     new AbortController().signal,
     covered,
-    session.compressed
+    session.compressed,
+    onProgress
   )
   if (!result.ok) return { ok: false, error: result.error }
   updateSession(sessionId, (current) => ({ ...current, compressed: result.result }))
