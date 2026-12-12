@@ -1,5 +1,6 @@
 import type { TranslationMessage } from '../../i18n/index.js'
 import type { ApiErrorKind } from '../api/client.js'
+import type { CompressionFailure } from './compress.js'
 import type {
   ChatModel,
   MessageUsage,
@@ -40,6 +41,8 @@ export type UserMessage = MessageBranch & {
   content: string
   files: FileAttachment[]
   createdAt: number
+  /** 旧版写入消息树的摘要标记，读取和导出历史时清理。 */
+  isSummary?: boolean
 }
 
 /** 思考块：thinking_delta 累积，签名随 signature_delta 到达；历史轮次的思考服务端会丢弃，不回传 */
@@ -87,6 +90,8 @@ export type AssistantMessage = MessageBranch & {
   latestReminder?: string
   /** 是否允许作为续写前缀；仍需满足回复状态与内容限制。 */
   prefix: boolean
+  /** 旧版写入消息树的摘要标记，读取和导出历史时清理。 */
+  isSummary?: boolean
   status: ReplyStatus
   /** 可识别的内容块按接收顺序排列；续写产生的块追加在已有块之后 */
   blocks: ReplyBlock[]
@@ -105,6 +110,47 @@ export type AssistantMessage = MessageBranch & {
   }
 }
 
+export type ContextMemorySection = 'profile' | 'preferences' | 'replyExamples' | 'ongoing'
+
+export type ContextMemoryIndex = Record<ContextMemorySection, [start: number, end: number]>
+
+export type MemoryFacts = Record<Exclude<ContextMemorySection, 'replyExamples'>, string>
+
+/** 尚未形成连续覆盖的提取结果。只能复用同一分支、同一范围、同一分段的记录。 */
+export type CompressionDraft = {
+  firstReplyId: string
+  lastReplyId: string
+  part: number
+  total: number
+  facts: MemoryFacts
+}
+
+export type CompressionReport = {
+  error: string
+  failure: CompressionFailure
+  batchIndex: number
+  batchCount: number
+  fromRound: number
+  toRound: number
+  savedThrough: number
+  firstReplyId: string
+  lastReplyId: string
+  targetReplyId: string
+}
+
+/** 当前分支可以用摘要替换截止回答及之前的原文。 */
+export type ContextCheckpoint = {
+  boundaryMessageId: string
+  summary: string
+  /** 摘要中各长期记忆小节的位置，供下一次压缩按小节合并。 */
+  memoryIndex?: ContextMemoryIndex
+  /** 记录因总长度限制而省略过部分原文的情况。 */
+  shortened?: boolean
+  /** 仅在展示稿有省略时保留，以便继续压缩时重新分配整份篇幅。 */
+  sourceFacts?: MemoryFacts
+  localExamples?: boolean
+}
+
 export type Message = UserMessage | AssistantMessage
 
 export type Session = {
@@ -116,8 +162,12 @@ export type Session = {
   messages: Message[]
   /** undefined 表示线性消息列表；null 表示空会话。 */
   rootMessageId?: string | null
-  /** 上下文压缩结果：前 covered 轮的原文不再发给模型，但界面上仍然完整显示 */
+  /** 旧版全局轮数摘要，有可能混入其他分支，读取时恢复原文。 */
   compressed?: { summary: string; covered: number }
+  compactionPoints?: { boundaryMessageId: string; summaryMessageId: string; createdAt: number }[]
+  contextCheckpoints?: ContextCheckpoint[]
+  compressionDrafts?: CompressionDraft[]
+  compressionIssue?: CompressionReport
 }
 
 /** 会话列表元数据；消息只在打开会话时加载。 */

@@ -1,4 +1,5 @@
 import * as db from '../db.js'
+import { throwIfAborted } from '../../../utils/abort.js'
 import type { Session } from '../types.js'
 import { BackupError, fail } from './errors.js'
 import type { SessionIndexEntry } from './format.js'
@@ -82,6 +83,55 @@ export const checkArchiveFormat = async (file: File): Promise<void> => {
   fail('backupUnrecognized')
 }
 
+const checkSessionIndex = (index: SessionIndexEntry[] | undefined, sessions: Set<string>) => {
+  const listed = new Set(index?.map((entry) => entry.id))
+  if (
+    !index ||
+    listed.size !== index.length ||
+    listed.size !== sessions.size ||
+    [...sessions].some((id) => !listed.has(id))
+  ) {
+    fail('backupIncomplete')
+  }
+}
+
+/** 覆盖确认前只读取归档的会话结构与索引，附件校验留在正式导入的暂存流程。 */
+export const inspectArchive = async (file: File, signal: AbortSignal): Promise<number> => {
+  throwIfAborted(signal)
+  await checkArchiveFormat(file)
+  const sessions = new Set<string>()
+  let index: SessionIndexEntry[] | undefined
+  let recovered = 0
+  try {
+    for await (const entry of readArchive(file)) {
+      throwIfAborted(signal)
+      const id = parseSessionPath(entry.path)
+      if (id !== null) {
+        const { session, recoveredSummaries, recoveredQuestions } = toLocalSession(
+          readSessionFile(await readJson(entry))
+        )
+        if (id !== session.id || sessions.has(id) || index) {
+          fail('backupIncomplete')
+        }
+        sessions.add(id)
+        if (recoveredSummaries || recoveredQuestions) {
+          recovered++
+        }
+      } else if (entry.path === INDEX_PATH) {
+        if (index) {
+          fail('backupIncomplete')
+        }
+        index = readSessionIndex(await readJson(entry))
+      }
+    }
+    throwIfAborted(signal)
+    checkSessionIndex(index, sessions)
+    return recovered
+  } catch (error) {
+    throw error instanceof ArchiveError ? new BackupError('backupIncomplete') : error
+  }
+}
+
 /**
  * 按会话读取 JSON 和对应文件，保留归档物理顺序的格式校验。
  * 也支持会话与图片交错排列、index 位于末尾的条目顺序。
@@ -90,11 +140,12 @@ export const checkArchiveFormat = async (file: File): Promise<void> => {
 export const importArchive = async (
   file: File,
   onProgress?: ImportProgressCallback
-): Promise<void> => {
+): Promise<string[]> => {
   if (!(await isZipFile(file))) {
     fail('backupUnrecognized')
   }
   const imported = new Set<string>()
+  const pinned = new Set<string>()
   const firstImageOffset = new Map<string, number>()
   const fileSessions = new Map<string, Set<string>>()
   // 同一图片可能出现在多个会话目录，待写入的原件也参与去重。
@@ -181,7 +232,11 @@ export const importArchive = async (
         if (sessionBatchBytes + entry.size > maxSessionBatchBytes) {
           await flushSessions()
         }
-        const local = toLocalSession(readSessionFile(await readJson(entry)))
+        const data = readSessionFile(await readJson(entry))
+        if (data.pinned) {
+          pinned.add(data.id)
+        }
+        const local = toLocalSession(data)
         if (local.session.id !== sessionId || imported.has(sessionId)) {
           fail('backupIncomplete')
         }
@@ -231,15 +286,7 @@ export const importArchive = async (
     fail('backupUnrecognized')
   }
   // index 只列出成功写出的会话，与会话文件一一对应。
-  const listed = new Set(index?.map((entry) => entry.id))
-  if (
-    !index ||
-    listed.size !== index.length ||
-    listed.size !== imported.size ||
-    [...imported].some((id) => !listed.has(id))
-  ) {
-    fail('backupIncomplete')
-  }
+  checkSessionIndex(index, imported)
   await flushSessions()
   const targetSessions = new Set<string>()
   for (const [id, type] of stored) {
@@ -256,4 +303,7 @@ export const importArchive = async (
   if (totalSessions > 0) {
     onProgress?.(imported.size, totalSessions)
   }
+  return (index ?? [])
+    .filter((entry) => entry.pinned || pinned.has(entry.id))
+    .map((entry) => entry.id)
 }

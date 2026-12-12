@@ -3,17 +3,19 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  height: 40px;
-  padding: 9px 6px 9px 10px;
+  min-height: 40px;
   border-radius: 12px;
   font-size: 14px;
   line-height: 22px;
   color: var(--dsw-alias-label-primary);
-  cursor: pointer;
 
   &.active {
     background-color: var(--dsw-specific-sidebar-nav-item-active-accent);
     color: var(--dsw-alias-brand-primary-invert);
+  }
+
+  &.selected {
+    background-color: var(--dsw-specific-sidebar-nav-item-hover);
   }
 
   @media (hover: hover) {
@@ -22,27 +24,78 @@
     }
 
     &:hover,
+    &:focus-within,
     &.active {
       .action {
-        display: flex;
+        opacity: 1;
+        pointer-events: auto;
       }
     }
   }
 }
 
-.title {
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 1;
   min-width: 0;
+  min-height: inherit;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--dsw-alias-brand-primary);
+    outline-offset: -2px;
+  }
+}
+
+.content {
+  min-width: 0;
+}
+
+.title,
+.excerpt {
+  display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   line-height: 18px;
 }
 
-.action {
-  display: none;
+.excerpt {
+  max-width: 100%;
+  margin-top: 2px;
+  color: inherit;
+  opacity: 0.8;
+  font-size: 12px;
+}
+
+.checkbox {
   flex-shrink: 0;
-  margin-left: 4px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--dsw-alias-brand-primary);
+  cursor: pointer;
+}
+
+.action {
+  display: flex;
+  flex-shrink: 0;
+  margin-right: 4px;
+
+  @media (hover: hover) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .renameInput {
@@ -59,18 +112,15 @@
   outline: none;
 }
 
-@media (hover: none) {
-  .action {
-    display: flex;
-  }
-}
-
 @media not all and (min-width: 768px) {
   .item {
-    height: 44px;
-    padding: 11px 6px 11px 12px;
+    min-height: 44px;
     border-radius: 16px;
     font-size: 16px;
+  }
+
+  .row {
+    padding-left: 12px;
   }
 
   .title {

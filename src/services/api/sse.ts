@@ -1,3 +1,5 @@
+import { throwIfAborted } from '../../utils/abort.js'
+
 /**
  * SSE（text/event-stream）解析，按 WHATWG 规范实现：
  * https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation
@@ -106,6 +108,7 @@ export async function* readServerSentEvents(
   stream: ReadableStream<Uint8Array>,
   signal?: AbortSignal
 ): AsyncGenerator<ServerSentEvent> {
+  throwIfAborted(signal)
   const reader = stream.getReader()
   const onAbort = () => {
     reader.cancel(signal?.reason).catch(() => {})
@@ -118,6 +121,7 @@ export async function* readServerSentEvents(
   try {
     for (;;) {
       const { done, value } = await reader.read()
+      throwIfAborted(signal)
       if (done) {
         finished = true
         yield* decoder.push(textDecoder.decode())

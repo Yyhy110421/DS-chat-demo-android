@@ -1,5 +1,7 @@
+import { translate } from '../i18n/index.js'
+
 /** 导出结果的处理方式 */
-export type SaveMethod = 'share' | 'download' | 'native'
+export type SaveMethod = 'share' | 'download' | 'native' | 'cancelled'
 
 type ShareNavigator = Navigator & {
   canShare?: (data?: ShareData) => boolean
@@ -8,12 +10,16 @@ type ShareNavigator = Navigator & {
 
 /** Android 壳（MainActivity）注入的 JS 桥；纯浏览器里没有这个对象 */
 type NativeSaver = {
-  saveFile: (base64: string, name: string, mime: string) => string
+  ensureDownloadAccess: () => boolean
+  beginSave: (name: string, mime: string, size: number) => string
+  appendSave: (base64: string) => string
+  finishSave: () => string
+  cancelSave: () => void
 }
 
 const nativeSaver = (): NativeSaver | undefined => {
   const bridge = (window as unknown as Record<string, NativeSaver | undefined>)['DSNative']
-  return bridge && typeof bridge.saveFile === 'function' ? bridge : undefined
+  return bridge && typeof bridge.beginSave === 'function' ? bridge : undefined
 }
 
 const toBase64 = (blob: Blob): Promise<string> =>
@@ -28,29 +34,66 @@ const toBase64 = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob)
   })
 
-/**
- * 把字节交给 Android 壳写进系统的「下载」目录。
- * 只要装了 APK 就必须走这条通道：WebView 没有下载管理器，<a download> 点了永远没反应，
- * 所以原生桥失败时要立刻抛错让用户看见真实原因，绝不静默降级成「什么都没发生」。
- */
+const requestAccess = (bridge: NativeSaver) =>
+  new Promise<void>((resolve, reject) => {
+    const finish = (granted: boolean) => {
+      clearTimeout(timer)
+      window.removeEventListener('ds-download-access', onAccess)
+      if (granted) {
+        resolve()
+      } else {
+        reject(new Error(translate('downloadAccessDenied')))
+      }
+    }
+    const onAccess = (event: Event) => finish((event as CustomEvent<boolean>).detail === true)
+    const timer = setTimeout(() => finish(false), 120_000)
+    window.addEventListener('ds-download-access', onAccess)
+    try {
+      if (bridge.ensureDownloadAccess()) {
+        finish(true)
+      }
+    } catch {
+      finish(false)
+    }
+  })
+
+// 192 KiB 编码后最多为 256 KiB，避免整份 ZIP 在 WebView 与 Java 中同时展开。
+const CHUNK_BYTES = 192 * 1024
+let transferring = false
+
+export const hasNativeSaver = () => Boolean(nativeSaver())
+
 const saveViaNative = async (blob: Blob, name: string): Promise<SaveMethod | undefined> => {
   const bridge = nativeSaver()
-  if (!bridge) return undefined
-  const mime = blob.type || 'application/octet-stream'
-  let result: string
-  try {
-    result = bridge.saveFile(await toBase64(blob), name, mime)
-  } catch (error) {
-    throw new Error(describe(error))
+  if (!bridge) {
+    return undefined
   }
-  if (typeof result === 'string' && result.startsWith('ok')) return 'native'
-  throw new Error(typeof result === 'string' && result.length > 0 ? result : '原生保存未返回结果')
-}
-
-const describe = (error: unknown): string => {
-  if (error instanceof Error) return error.message
-  const text = String(error ?? '')
-  return text.length > 0 ? text : '未知错误'
+  if (transferring) {
+    throw new Error(translate('downloadBusy'))
+  }
+  transferring = true
+  let started = false
+  try {
+    await requestAccess(bridge)
+    const check = (status: string) => {
+      if (status !== 'ok') {
+        throw new Error(translate('downloadWriteFailed'))
+      }
+    }
+    check(bridge.beginSave(name, blob.type || 'application/octet-stream', blob.size))
+    started = true
+    for (let offset = 0; offset < blob.size; offset += CHUNK_BYTES) {
+      check(bridge.appendSave(await toBase64(blob.slice(offset, offset + CHUNK_BYTES))))
+    }
+    check(bridge.finishSave())
+    started = false
+    return 'native'
+  } finally {
+    transferring = false
+    if (started) {
+      bridge.cancelSave()
+    }
+  }
 }
 
 /**
@@ -72,9 +115,9 @@ export const saveBlob = async (blob: Blob, name: string): Promise<SaveMethod> =>
         return 'share'
       }
     } catch (error) {
-      // 用户点了取消不算失败，继续往下走没有意义，直接当作已处理
+      // 取消分享不代表文件已经保存。
       if (error instanceof DOMException && error.name === 'AbortError') {
-        return 'share'
+        return 'cancelled'
       }
     }
   }

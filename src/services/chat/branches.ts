@@ -1,5 +1,48 @@
 import type { Message, Session } from './types.js'
 
+/** 移除旧版合成摘要节点，并从可用的原始消息接续其链接。 */
+const removeLegacySummaries = (session: Session): Session => {
+  const summaries = new Map(
+    session.messages.filter((message) => message.isSummary).map((message) => [message.id, message])
+  )
+  if (!summaries.size && !session.compressed && !session.compactionPoints) {
+    return session
+  }
+
+  const skipSummary = (id: string | null | undefined, link: 'parentId' | 'selectedChildId') => {
+    let remaining = summaries.size
+    while (id && summaries.has(id)) {
+      if (remaining-- === 0) {
+        return undefined
+      }
+      id = summaries.get(id)?.[link]
+    }
+    return id
+  }
+  const history = { ...session }
+  delete history.compressed
+  delete history.compactionPoints
+  return {
+    ...history,
+    rootMessageId:
+      session.rootMessageId === undefined
+        ? undefined
+        : (skipSummary(session.rootMessageId, 'selectedChildId') ?? null),
+    messages: session.messages.flatMap((message) => {
+      if (summaries.has(message.id)) {
+        return []
+      }
+      const parentId = skipSummary(message.parentId, 'parentId')
+      const selectedChildId = skipSummary(message.selectedChildId, 'selectedChildId') ?? undefined
+      return [
+        message.parentId === parentId && message.selectedChildId === selectedChildId
+          ? message
+          : { ...message, parentId, selectedChildId },
+      ]
+    }),
+  }
+}
+
 /** 将线性消息列表规范化为单分支，保留消息 ID、内容及时间。 */
 export const normalizeSession = (session: Session): Session =>
   session.rootMessageId !== undefined
@@ -115,3 +158,50 @@ export const selectVersion = (original: Session, messageId: string): Session => 
     ),
   }
 }
+
+/** 旧版在未回答的提问后发送，会写成 USER → USER → ASSISTANT。
+ * 两个问题都保留为同级版本，当前路径沿用原先的选择。其他不合法结构不猜测修复。 */
+export const recoverQuestionVersions = (session: Session): Session => {
+  const byId = new Map(session.messages.map((message) => [message.id, message]))
+  const answered = new Set(
+    session.messages.filter((m) => m.role === 'assistant').map((m) => m.parentId)
+  )
+  const parents = new Map<string, string | null>()
+  const selection = new Map<string, string>()
+  for (const question of session.messages) {
+    if (question.role !== 'user' || !question.parentId || !answered.has(question.id)) {
+      continue
+    }
+    const previous = byId.get(question.parentId)
+    if (previous?.role !== 'user' || previous.id === question.id) {
+      continue
+    }
+    if (previous.parentId && byId.get(previous.parentId)?.role !== 'assistant') {
+      continue
+    }
+    parents.set(question.id, previous.parentId ?? null)
+    if (previous.selectedChildId === question.id) {
+      selection.set(previous.id, question.id)
+    }
+  }
+  if (!parents.size) {
+    return session
+  }
+  return {
+    ...session,
+    rootMessageId: selection.get(session.rootMessageId ?? '') ?? session.rootMessageId,
+    messages: session.messages.map((message) => {
+      if (parents.has(message.id)) {
+        return { ...message, parentId: parents.get(message.id) ?? null }
+      }
+      if (selection.has(message.id)) {
+        return { ...message, selectedChildId: undefined }
+      }
+      const selectedChildId = selection.get(message.selectedChildId ?? '')
+      return selectedChildId ? { ...message, selectedChildId } : message
+    }),
+  }
+}
+
+export const restoreOriginalMessages = (session: Session) =>
+  recoverQuestionVersions(normalizeSession(removeLegacySummaries(session)))

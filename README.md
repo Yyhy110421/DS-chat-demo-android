@@ -5,12 +5,12 @@
 [![DS Chat for Android v2.0 — Pick up where you left off.](docs/intro/assets/cover-en.jpg)](https://yyhy110421.github.io/DS-chat-demo-android/)
 
 <h1 align="center">DS Chat for Android</h1>
-<p align="center"><em>v2.0 preview · This release is pending. The app source on main is v1.8.</em></p>
+<p align="center"><strong>Android v2.0</strong>　·　Android 7.0+　·　1.98 MB　·　Build 25</p>
 <p align="center">
   An independent client based on <a href="https://github.com/deepseek-ai/chat-demo">deepseek-ai/chat-demo</a>. Bring your own DeepSeek API key.
 </p>
 <p align="center">
-  <strong><a href="https://yyhy110421.github.io/DS-chat-demo-android/">Interactive preview</a></strong>　·　<a href="https://github.com/Yyhy110421/DS-chat-demo-android/releases">Published releases</a>　·　<a href="releases/v2.0.md">Preview notes (中文)</a>　·　<a href="#start">Install</a>　·　<a href="#build">Build</a>
+  <strong><a href="https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk">Download v2.0 APK</a></strong>　·　<a href="https://yyhy110421.github.io/DS-chat-demo-android/">Product site</a>　·　<a href="releases/v2.0.md">Release notes (中文)</a>　·　<a href="#start">Install</a>　·　<a href="#build">Build</a>
 </p>
 
 ## Same spot tomorrow. How do I catch the glow?
@@ -32,9 +32,9 @@ Open the original chat and ask. Once a conversation gets long, choose which earl
 
 <a id="start"></a>
 
-## Installing v2.0 when available
+## Install v2.0
 
-1. Look for **v2.0** and `deepseek-chat-demo-v2.0.apk` on [GitHub Releases](https://github.com/Yyhy110421/DS-chat-demo-android/releases). If that version is missing, it hasn't been published yet. Requires Android 7.0 or later. The download is about 1.98 MB.
+1. [Download deepseek-chat-demo-v2.0.apk](https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk) for Android 7.0 or later. This build uses the Android debug signature from v1.0.0 in this repository. Check the [SHA-256 digest](releases/v2.0.md) before installation.
 2. **Install over the previous build** if it has the same signature. Uninstalling, clearing app data or reimporting history may discard compression progress.
 3. Enter your own key in **Settings → API Key**. API usage is billed to your account.
 

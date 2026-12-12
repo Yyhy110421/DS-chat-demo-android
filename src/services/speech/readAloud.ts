@@ -29,7 +29,7 @@ const finish = (controller: AbortController) => {
   if (current?.controller !== controller) {
     return
   }
-  void current.context.close()
+  void current.context.close().catch(() => {})
   current = null
   useReadAloud.setState({ messageId: null, status: 'idle' })
 }
@@ -88,7 +88,13 @@ export const toggleReadAloud = (
     return
   }
   const controller = new AbortController()
-  const context = new AudioContext({ sampleRate: TTS_SAMPLE_RATE })
+  let context: AudioContext
+  try {
+    context = new AudioContext({ sampleRate: TTS_SAMPLE_RATE })
+  } catch (error) {
+    onError(error)
+    return
+  }
   current = { controller, context }
   useReadAloud.setState({ messageId, status: 'loading' })
   // 音色在开始朗读时读取，设置中切换后下一次朗读生效
@@ -98,12 +104,27 @@ export const toggleReadAloud = (
     let nextTime = 0
     let lastSource: AudioBufferSourceNode | null = null
     let rest = new Uint8Array(0)
+    let streamDone = false
+    let ended = false
     try {
+      if (context.state === 'suspended') {
+        await context.resume()
+      }
+      if (controller.signal.aborted) {
+        return
+      }
       const stream = await synthesize(apiKey ?? '', text, ttsVoice, controller.signal)
+      if (controller.signal.aborted) {
+        await stream.cancel()
+        return
+      }
       const reader = stream.getReader()
       controller.signal.addEventListener('abort', () => void reader.cancel().catch(() => {}))
       for (;;) {
         const { done, value } = await reader.read()
+        if (controller.signal.aborted) {
+          return
+        }
         if (done) {
           break
         }
@@ -122,16 +143,29 @@ export const toggleReadAloud = (
         source.connect(context.destination)
         // 网络慢于播放时从当前时间续上，不补播过去的时间
         nextTime = Math.max(nextTime, context.currentTime + (lastSource ? 0 : START_DELAY))
+        // 必须在开始播放前绑定结束事件。网络很慢时，尾帧会先于流关闭播完。
+        lastSource = source
+        ended = false
+        source.onended = () => {
+          if (lastSource !== source) {
+            return
+          }
+          ended = true
+          if (streamDone) {
+            finish(controller)
+          }
+        }
         source.start(nextTime)
         nextTime += buffer.duration
-        lastSource = source
         if (useReadAloud.getState().status === 'loading') {
           useReadAloud.setState({ status: 'playing' })
         }
       }
-      if (lastSource) {
-        lastSource.onended = () => finish(controller)
-      } else {
+      streamDone = true
+      if (!lastSource) {
+        throw new Error('Empty audio response')
+      }
+      if (ended) {
         finish(controller)
       }
     } catch (error) {

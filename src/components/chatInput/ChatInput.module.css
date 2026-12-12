@@ -58,7 +58,8 @@
     object-fit: cover;
   }
 
-  &:hover .remove {
+  &:hover .remove,
+  &:focus-within .remove {
     opacity: 1;
   }
 }
@@ -161,6 +162,22 @@
   opacity: 1;
   color: var(--dsw-alias-label-primary-foreground);
   background-color: var(--dsw-alias-state-error-primary);
+}
+
+@media (hover: none) {
+  .remove {
+    opacity: 1;
+  }
+}
+
+.editing .toggles {
+  gap: 4px;
+}
+
+@media not all and (min-width: 440px) {
+  .editing .toggle {
+    padding-inline: 8px;
+  }
 }
 
 .textareaWrapper {

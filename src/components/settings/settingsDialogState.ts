@@ -1,25 +1,28 @@
 import { create } from 'zustand'
 import { useSettings } from '../../services/settings.js'
 
-/** 设置弹窗的分组：通用设置 / 数据管理 */
-export type SettingsSection = 'general' | 'data'
+export type SettingsSection = 'home' | 'general' | 'voice' | 'apiKey' | 'data' | 'about'
 
-/** 设置弹窗：侧边栏底部、没有 API Key 时的操作与 401 提示都可以打开；section 为打开时选中的分组 */
 export const useSettingsDialog = create(() => ({
   open: false,
-  section: 'general' as SettingsSection,
+  section: 'home' as SettingsSection,
 }))
 
-export const openSettings = (section: SettingsSection) =>
+export const openSettings = (section: SettingsSection = 'home') =>
   useSettingsDialog.setState({ open: true, section })
 
+export const selectSettingsSection = (section: SettingsSection) =>
+  useSettingsDialog.setState({ section })
+
 export const closeSettings = () => useSettingsDialog.setState({ open: false })
+
+export const hasNativeSettings = () => 'DSNative' in window
 
 /** 没有 API Key 时打开设置并选中 API Key 所在的「数据管理」，返回是否已有 Key */
 export const ensureApiKey = () => {
   if (useSettings.getState().apiKey) {
     return true
   }
-  openSettings('data')
+  openSettings('apiKey')
   return false
 }

@@ -41,7 +41,7 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
       case 'serverBusy':
         return { text: translate('completionServerBusyToast') }
       default:
-        return message ? { text: message } : null
+        return { text: message || translate('replyInterrupted') }
     }
   }
   const template = getTemplateText(reply)
@@ -55,6 +55,12 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
   }
   if (template) {
     return { text: template, presentation: 'response' }
+  }
+  if (
+    reply.status === 'done' &&
+    !reply.blocks.some((block) => block.type === 'text' && block.text.trim())
+  ) {
+    return { text: translate('replyEmpty') }
   }
   return null
 }

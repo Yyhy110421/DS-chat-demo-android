@@ -5,12 +5,12 @@
 [![DS Chat for Android v2.0　聊得再远，也能接着聊。](docs/intro/assets/cover-zh.jpg)](https://yyhy110421.github.io/DS-chat-demo-android/)
 
 <h1 align="center">DS Chat for Android</h1>
-<p align="center"><em>v2.0 功能预览　·　此版本尚未发布，当前主分支的应用源码为 v1.8。</em></p>
+<p align="center"><strong>Android v2.0</strong>　·　Android 7.0+　·　1.98 MB　·　版本码 25</p>
 <p align="center">
   基于 <a href="https://github.com/deepseek-ai/chat-demo">deepseek-ai/chat-demo</a> 的第三方客户端，使用你自己的 DeepSeek API Key。
 </p>
 <p align="center">
-  <strong><a href="https://yyhy110421.github.io/DS-chat-demo-android/">体验交互官网</a></strong>　·　<a href="https://github.com/Yyhy110421/DS-chat-demo-android/releases">已发布版本</a>　·　<a href="releases/v2.0.md">预览说明与校验</a>　·　<a href="#start">安装指南</a>　·　<a href="#build">本地构建</a>
+  <strong><a href="https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk">下载 v2.0 APK</a></strong>　·　<a href="https://yyhy110421.github.io/DS-chat-demo-android/">产品官网</a>　·　<a href="releases/v2.0.md">更新与校验</a>　·　<a href="#start">安装指南</a>　·　<a href="#build">本地构建</a>
 </p>
 
 ## 昨天选的机位，今天接着聊
@@ -32,9 +32,9 @@
 
 <a id="start"></a>
 
-## v2.0 发布后如何安装
+## 安装 v2.0
 
-1. 前往 [GitHub Releases](https://github.com/Yyhy110421/DS-chat-demo-android/releases)，认准 **v2.0** 和 `deepseek-chat-demo-v2.0.apk`。如果列表里还没有这一版，请等待发布。支持 Android 7.0 及以上，APK 约 1.98 MB。
+1. [下载 deepseek-chat-demo-v2.0.apk](https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk)。支持 Android 7.0 及以上。安装包沿用本仓库 v1.0.0 的 Android 调试签名，安装前可核对 [SHA-256](releases/v2.0.md)。
 2. 已装本仓库同签名版本的用户请**直接覆盖安装**。卸载、清除应用数据或重新导入历史，可能丢失压缩进度。
 3. 打开「设置 → API Key」，填写自己的密钥。模型服务按你的 API 账户计费。
 

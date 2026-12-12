@@ -7,6 +7,16 @@ const dist = path.join(root, 'dist');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const version = pkg.version ?? '0.0.0';
 const apiOrigin = process.env.API_ORIGIN || 'https://api.deepseek.com';
+const markdownWorker = (await build({
+  absWorkingDir: root,
+  entryPoints: ['src/services/markdown/parse.worker.ts'],
+  bundle: true,
+  format: 'iife',
+  platform: 'neutral',
+  minify: true,
+  target: 'es2020',
+  write: false,
+})).outputFiles[0].text;
 
 fs.rmSync(dist, { recursive: true, force: true });
 
@@ -22,7 +32,10 @@ const result = await build({
   minify: true,
   sourcemap: false,
   metafile: true,
-  define: { __API_ORIGIN__: JSON.stringify(apiOrigin) },
+  define: {
+    __API_ORIGIN__: JSON.stringify(apiOrigin),
+    __MARKDOWN_WORKER_SOURCE__: JSON.stringify(markdownWorker),
+  },
   loader: {
     '.module.css': 'local-css',
     '.css': 'css',

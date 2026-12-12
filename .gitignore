@@ -1,6 +1,7 @@
 node_modules/
 dist/
 build/
+/backups/
 .pnpm-store/
 .cache/
 *.log

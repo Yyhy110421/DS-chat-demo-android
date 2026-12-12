@@ -1,10 +1,17 @@
+import { useNativeBack } from '../../app/nativeBack.js'
 import clsx from 'clsx'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { IconPanelLeftOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
-import { setSiderCollapsed } from '../../services/settings.js'
+import {
+  IconCloseOutline16,
+  IconPanelLeftOutline16,
+  IconSearchOutline16,
+  IconSettingsOutline16,
+  NewChatIcon,
+} from '../base/icons.js'
+import { setSessionPinned, setSiderCollapsed, useSettings } from '../../services/settings.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
-import { newChat, removeSession, useChatStore } from '../../services/chat/store.js'
+import { newChat, removeSessions, useChatStore } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
 import { IconButton } from '../base/IconButton.js'
@@ -13,6 +20,7 @@ import { showToast } from '../base/toastState.js'
 import { openSettings } from '../settings/settingsDialogState.js'
 import { closeMobileSider, useMobileSider } from './mobileSiderState.js'
 import { SessionItem } from './SessionItem.js'
+import { useHistorySearch } from './useHistorySearch.js'
 import styles from './Sider.module.css'
 
 /** 展开的侧边栏：名称与收起按钮、开启新对话、按时间分组的会话列表、底部设置；移动端放在抽屉里，收起按钮关闭抽屉 */
@@ -20,10 +28,62 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const t = useTranslate()
   const sessions = useChatStore((state) => state.sessions)
   const activeId = useChatStore((state) => state.activeId)
+  const importing = useChatStore((state) => state.importingHistory)
+  const pinnedIds = useSettings((state) => state.pinnedSessionIds)
   const [now, setNow] = useState(Date.now)
-  const groups = useMemo(() => groupSessions(sessions, now, t), [sessions, now, t])
-  const [deleting, setDeleting] = useState<SessionSummary | null>(null)
+  const [query, setQuery] = useState('')
+  const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null)
+  const [deleting, setDeleting] = useState<string[] | null>(null)
   const [deletePending, setDeletePending] = useState(false)
+  const selectionMode = selectedIds !== null
+  useNativeBack(mobile, 50, () => {
+    if (deletePending) {
+      return
+    }
+    if (selectionMode) {
+      setSelectedIds(null)
+    } else if (query) {
+      setQuery('')
+    } else {
+      closeMobileSider()
+    }
+  })
+  const selectedCount = selectedIds?.size ?? 0
+  const searching = query.trim()
+  const results = useHistorySearch(sessions, searching, importing || deletePending)
+  const sessionById = useMemo(
+    () => new Map(sessions.map((session) => [session.id, session])),
+    [sessions]
+  )
+  const pinnedIdSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
+  const searchStatus = results?.status ?? 'pending'
+  const groups = useMemo(() => {
+    const pinned = pinnedIds.flatMap((id) => {
+      const session = sessionById.get(id)
+      return session ? [session] : []
+    })
+    const dated = groupSessions(
+      sessions.filter((session) => !pinnedIdSet.has(session.id)),
+      now,
+      t
+    )
+    return pinned.length
+      ? [{ key: 'pinned', label: t('historyPinned'), sessions: pinned }, ...dated]
+      : dated
+  }, [now, pinnedIds, pinnedIdSet, sessionById, sessions, t])
+
+  useEffect(() => {
+    setSelectedIds((ids) => {
+      if (!ids || importing) {
+        return null
+      }
+      const existing = new Set([...ids].filter((id) => sessionById.has(id)))
+      return existing.size === ids.size ? ids : existing
+    })
+    if (importing) {
+      setDeleting(null)
+    }
+  }, [importing, sessionById])
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -48,6 +108,61 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
       window.removeEventListener('focus', refresh)
     }
   }, [])
+
+  const renderSession = (session: SessionSummary, excerpt?: string) => {
+    const { id } = session
+    const pinned = pinnedIdSet.has(id)
+    return (
+      <SessionItem
+        key={id}
+        session={session}
+        active={id === activeId}
+        pinned={pinned}
+        excerpt={excerpt}
+        selected={selectedIds?.has(id)}
+        onTogglePin={() => setSessionPinned(id, !pinned)}
+        onSelectMany={() => setSelectedIds(new Set([id]))}
+        onToggleSelected={() =>
+          setSelectedIds((ids) => {
+            if (!ids) {
+              return ids
+            }
+            const next = new Set(ids)
+            if (next.has(id)) {
+              next.delete(id)
+            } else {
+              next.add(id)
+            }
+            return next
+          })
+        }
+        onDelete={() => setDeleting([id])}
+      />
+    )
+  }
+
+  const confirmDelete = async () => {
+    if (!deleting || deletePending || importing) {
+      return
+    }
+    setDeletePending(true)
+    try {
+      const failed = await removeSessions(deleting)
+      if (failed.length) {
+        showToast(
+          deleting.length === 1
+            ? { key: 'sessionDeleteFailed', type: 'error' }
+            : { key: 'historyBatchDeleteFailed', params: { count: failed.length }, type: 'error' }
+        )
+      }
+      if (selectionMode) {
+        setSelectedIds((ids) => (ids && failed.length ? new Set(failed) : null))
+      }
+      setDeleting(null)
+    } finally {
+      setDeletePending(false)
+    }
+  }
 
   return (
     <div className={clsx(styles.sider, mobile && styles.mobile)}>
@@ -74,25 +189,101 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         </span>
         {t('newChat')}
       </button>
+      <div className={styles.historyTools}>
+        <div className={styles.search}>
+          <span className={styles.searchIcon} aria-hidden="true">
+            <IconSearchOutline16 />
+          </span>
+          <input
+            type="text"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
+            className={styles.searchInput}
+            aria-label={t('historySearch')}
+            placeholder={t('historySearch')}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                setQuery('')
+              }
+            }}
+          />
+          {query ? (
+            <IconButton
+              icon={<IconCloseOutline16 />}
+              aria-label={t('historyClearSearch')}
+              onClick={() => setQuery('')}
+            />
+          ) : null}
+        </div>
+        {!selectionMode && sessions.length ? (
+          <Button
+            size="s"
+            variant="outlined"
+            disabled={importing}
+            onClick={() => setSelectedIds(new Set())}
+          >
+            {t('historySelectMany')}
+          </Button>
+        ) : null}
+      </div>
       <div className={styles.listWrap}>
         <div className={styles.list}>
-          {groups.map((group) => (
-            <div key={group.key} className={styles.section}>
-              <div className={styles.sectionHeader}>{group.label}</div>
-              {group.sessions.map((session) => (
-                <SessionItem
-                  key={session.id}
-                  session={session}
-                  active={session.id === activeId}
-                  onDelete={() => setDeleting(session)}
-                />
-              ))}
+          {searching ? (
+            <div className={styles.section}>
+              <div className={styles.sectionHeader}>{t('historySearchResults')}</div>
+              {results?.matches.map(({ id, excerpt }) => {
+                const session = sessionById.get(id)
+                return session ? renderSession(session, excerpt) : null
+              })}
+              {searchStatus !== 'done' || !results?.matches.length ? (
+                <div className={styles.historyStatus} role="status">
+                  {t(
+                    searchStatus === 'failed'
+                      ? 'historySearchFailed'
+                      : searchStatus === 'done'
+                        ? 'historySearchEmpty'
+                        : 'historySearching'
+                  )}
+                </div>
+              ) : null}
             </div>
-          ))}
+          ) : (
+            groups.map((group) => (
+              <div key={group.key} className={styles.section}>
+                <div className={styles.sectionHeader}>{group.label}</div>
+                {group.sessions.map((session) => renderSession(session))}
+              </div>
+            ))
+          )}
         </div>
       </div>
+      {selectionMode ? (
+        <div className={styles.selectionBar}>
+          <span aria-live="polite">{t('historySelectedCount', { count: selectedCount })}</span>
+          <Button
+            size="s"
+            variant="outlined"
+            disabled={deletePending}
+            onClick={() => setSelectedIds(null)}
+          >
+            {t('cancel')}
+          </Button>
+          <Button
+            size="s"
+            variant="dangerOutlined"
+            disabled={!selectedCount || importing || deletePending}
+            onClick={() => setDeleting([...(selectedIds ?? [])])}
+          >
+            {t('delete')}
+          </Button>
+        </div>
+      ) : null}
       <div className={styles.bottom}>
-        <button type="button" className={styles.settings} onClick={() => openSettings('general')}>
+        <button type="button" className={styles.settings} onClick={() => openSettings()}>
           <span className={styles.settingsIcon}>
             <IconSettingsOutline16 />
           </span>
@@ -101,7 +292,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
       </div>
       {deleting ? (
         <Modal
-          title={t('deleteSessionModalContentTitle')}
+          title={t(deleting.length === 1 ? 'deleteSessionModalContentTitle' : 'historyDeleteTitle')}
           onClose={() => {
             if (!deletePending) {
               setDeleting(null)
@@ -114,26 +305,17 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
               </Button>
               <Button
                 variant="danger"
-                disabled={deletePending}
-                onClick={async () => {
-                  setDeletePending(true)
-                  try {
-                    if (await removeSession(deleting.id)) {
-                      setDeleting(null)
-                    } else {
-                      showToast({ key: 'sessionDeleteFailed', type: 'error' })
-                    }
-                  } finally {
-                    setDeletePending(false)
-                  }
-                }}
+                disabled={deletePending || importing}
+                onClick={confirmDelete}
               >
                 {t('delete')}
               </Button>
             </>
           }
         >
-          {t('deleteSessionWithFilesDescription')}
+          {deleting.length === 1
+            ? t('deleteSessionWithFilesDescription')
+            : t('historyDeleteDescription', { count: deleting.length })}
         </Modal>
       ) : null}
     </div>

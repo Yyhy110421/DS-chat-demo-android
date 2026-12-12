@@ -1,3 +1,4 @@
+import { useNativeBack } from '../../app/nativeBack.js'
 import {
   useCallback,
   useEffect,
@@ -206,6 +207,7 @@ export const useDismiss = (
   onDismiss: () => void,
   { captureEscape = false }: { captureEscape?: boolean } = {}
 ) => {
+  useNativeBack(open, 100, onDismiss)
   const onDismissRef = useRef(onDismiss)
   onDismissRef.current = onDismiss
   const refsRef = useRef(refs)

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from '@rspack/cli'
 import { rspack, type Configuration } from '@rspack/core'
+import { buildSync } from 'esbuild'
 
 const dev = process.env.NODE_ENV !== 'production'
 const targets = ['chrome >= 105', 'edge >= 105', 'safari >= 16', 'firefox >= 110']
@@ -10,6 +11,16 @@ const root = path.dirname(fileURLToPath(import.meta.url))
 const { version } = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8')
 ) as { version: string }
+const markdownWorker = buildSync({
+  absWorkingDir: root,
+  entryPoints: ['src/services/markdown/parse.worker.ts'],
+  bundle: true,
+  format: 'iife',
+  platform: 'neutral',
+  minify: true,
+  target: 'es2020',
+  write: false,
+}).outputFiles[0].text
 
 const cssLoader = {
   loader: 'builtin:lightningcss-loader',
@@ -80,7 +91,10 @@ export const createConfig = ({
       scriptLoading: 'defer',
       meta: { 'application-version': version },
     }),
-    new rspack.DefinePlugin({ __API_ORIGIN__: JSON.stringify(apiOrigin) }),
+    new rspack.DefinePlugin({
+      __API_ORIGIN__: JSON.stringify(apiOrigin),
+      __MARKDOWN_WORKER_SOURCE__: JSON.stringify(markdownWorker),
+    }),
     new rspack.CopyRspackPlugin({
       patterns: [{ from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' }],
     }),

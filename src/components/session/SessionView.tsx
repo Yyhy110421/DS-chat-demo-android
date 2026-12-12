@@ -2,7 +2,6 @@ import clsx from 'clsx'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import type { Session } from '../../services/chat/types.js'
-import { ChatInput } from '../chatInput/ChatInput.js'
 import { MessageList } from '../messages/MessageList.js'
 import { ContextCompressBar } from './ContextCompressBar.js'
 import { MobileHeader } from './MobileHeader.js'
@@ -35,13 +34,13 @@ export const SessionView = ({
       <MessageList
         session={session}
         streaming={streaming}
-        footer={
+        footer={(composer) => (
           <div className={styles.inputContainer}>
-            <ContextCompressBar session={session} />
-            <ChatInput sessionId={session.id} />
+              <ContextCompressBar key={session.id} session={session} streaming={streaming} />
+            {composer}
             <div className={styles.caveat}>{t('contentCaveat')}</div>
           </div>
-        }
+        )}
       />
     </div>
   )

@@ -17,6 +17,7 @@ type Settings = {
   thinking: boolean
   search: boolean
   siderCollapsed: boolean
+  pinnedSessionIds: string[]
 }
 
 const KEYS = {
@@ -28,6 +29,7 @@ const KEYS = {
   thinking: 'chat-demo:thinking',
   search: 'chat-demo:search',
   siderCollapsed: 'chat-demo:sider-collapsed',
+  pinnedSessionIds: 'chat-demo:pinned-sessions',
 } as const
 
 const read = (key: string) => {
@@ -60,6 +62,15 @@ const initialLocale = (): Locale => {
     return saved
   }
   return isChineseBrowser() ? 'zh-CN' : 'en-US'
+}
+
+const initialPinnedSessions = (): string[] => {
+  try {
+    const ids: unknown = JSON.parse(read(KEYS.pinnedSessionIds) ?? '[]')
+    return Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === 'string'))] : []
+  } catch {
+    return []
+  }
 }
 
 const initialLocation = (): UserLocation | null => {
@@ -96,7 +107,20 @@ export const useSettings = create<Settings>(() => ({
   thinking: read(KEYS.thinking) === 'true',
   search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
+  pinnedSessionIds: initialPinnedSessions(),
 }))
+
+export const setPinnedSessions = (pinnedSessionIds: string[]) => {
+  write(KEYS.pinnedSessionIds, pinnedSessionIds.length ? JSON.stringify(pinnedSessionIds) : null)
+  useSettings.setState({ pinnedSessionIds })
+}
+
+export const setSessionPinned = (id: string, pinned: boolean) => {
+  const ids = useSettings.getState().pinnedSessionIds
+  if (pinned !== ids.includes(id)) {
+    setPinnedSessions(pinned ? [id, ...ids] : ids.filter((existing) => existing !== id))
+  }
+}
 
 export const setLocale = (locale: Locale) => {
   write(KEYS.locale, locale)

@@ -2,14 +2,13 @@ import clsx from 'clsx'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import {
   IconGlobeLanguageOutline14,
-  IconPaperclipOutline16,
   IconSendOutline16,
   IconStopFill16,
   IconThinkOutline14,
 } from '../base/icons.js'
 import { setSearch, setThinking, useSettings } from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
-import { sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
+import { editMessage, sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
 import {
   addDraftFiles,
   EMPTY_DRAFT,
@@ -21,12 +20,13 @@ import {
   useDrafts,
 } from '../../services/chat/drafts.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
-import { IconButton } from '../base/IconButton.js'
+import { Button } from '../base/Button.js'
 import { Tooltip } from '../base/Tooltip.js'
 import { ensureApiKey } from '../settings/settingsDialogState.js'
 import { DragMask, useFileDrop } from './DragMask.js'
 import { showToast } from '../base/toastState.js'
-import { ACCEPT, useUploads } from '../../services/attachments.js'
+import { useUploads } from '../../services/attachments.js'
+import { AttachmentPicker } from './AttachmentPicker.js'
 import { DraftAttachments } from './DraftAttachments.js'
 import { useVoiceInput } from './useVoiceInput.js'
 import { VoiceButton } from './VoiceButton.js'
@@ -35,16 +35,41 @@ import { useTranslate } from '../../i18n/index.js'
 import styles from './ChatInput.module.css'
 
 /** 输入框：自适应高度的文本框 + 文件 + 深度思考与智能搜索开关 + 语音输入 + 发送 / 停止 */
-export const ChatInput = memo(function ChatInput({ sessionId }: { sessionId: string | null }) {
+type InputProps = {
+  sessionId: string | null
+  autoFocus?: boolean
+  edit?: { messageId: string; draftKey: symbol; onClose: () => void }
+}
+
+export const ChatInput = memo(function ChatInput(props: InputProps) {
+  const { sessionId, edit } = props
   // 切换目标时释放录音、转写和 DOM 状态；文字与附件由草稿服务保留。
-  return <Input key={sessionId === null ? 'new' : `session:${sessionId}`} sessionId={sessionId} />
+  const key = edit ? `edit:${edit.messageId}` : `session:${sessionId ?? 'new'}`
+  return <Input key={key} {...props} />
 })
 
-const Input = ({ sessionId }: { sessionId: string | null }) => {
+const focusEditor = (textarea: HTMLTextAreaElement) => {
+  let scroller = textarea.parentElement
+  while (scroller) {
+    const { overflowY } = window.getComputedStyle(scroller)
+    if (/(auto|scroll)/.test(overflowY) && scroller.scrollHeight > scroller.clientHeight) {
+      break
+    }
+    scroller = scroller.parentElement
+  }
+  const top = scroller?.scrollTop ?? 0
+  textarea.focus({ preventScroll: true })
+  if (scroller) {
+    scroller.scrollTop = top
+  }
+}
+
+const Input = ({ sessionId, autoFocus = true, edit }: InputProps) => {
   const t = useTranslate()
-  const draft = useDrafts((state) => state.drafts.get(sessionId) ?? EMPTY_DRAFT)
+  const draftKey = edit?.draftKey ?? sessionId
+  const draft = useDrafts((state) => state.drafts.get(draftKey) ?? EMPTY_DRAFT)
   const { text, attachments } = draft
-  const setText = (value: string) => setDraftText(sessionId, value)
+  const setText = (value: string) => setDraftText(draftKey, value)
   const draftReady = useUploads((state) => prepareDraftMessage(draft, state.tasks) !== null)
   const streaming = useChatStore(
     (state) => sessionId !== null && Object.hasOwn(state.streaming, sessionId)
@@ -53,9 +78,14 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    if (typeof draftKey === 'symbol' && textareaRef.current) {
+      focusEditor(textareaRef.current)
+    }
+  }, [draftKey])
 
   useLayoutEffect(() => {
     const toggles = togglesRef.current
@@ -78,7 +108,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     if (files.length === 0 || useChatStore.getState().importingHistory || !ensureApiKey()) {
       return
     }
-    const error = addDraftFiles(sessionId, files, useSettings.getState().apiKey ?? '')
+    const error = addDraftFiles(draftKey, files, useSettings.getState().apiKey ?? '')
     if (error) {
       showToast(error)
     }
@@ -86,25 +116,25 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const retryFile = useCallback(
     (id: string) => {
       if (!useChatStore.getState().importingHistory && ensureApiKey()) {
-        retryDraftAttachment(sessionId, id, useSettings.getState().apiKey ?? '')
+        retryDraftAttachment(draftKey, id, useSettings.getState().apiKey ?? '')
       }
     },
-    [sessionId]
+    [draftKey]
   )
   const removeFile = useCallback(
     (id: string) => {
       if (!useChatStore.getState().importingHistory) {
-        removeDraftAttachment(sessionId, id)
+        removeDraftAttachment(draftKey, id)
       }
     },
-    [sessionId]
+    [draftKey]
   )
   const dragging = useFileDrop(acceptFiles)
 
   /** 转写结果插入到光标处，并把光标移到插入内容之后 */
   const voice = useVoiceInput((transcript) => {
     const textarea = textareaRef.current
-    const current = getDraft(sessionId).text
+    const current = getDraft(draftKey).text
     const start = textarea?.selectionStart ?? current.length
     const end = textarea?.selectionEnd ?? current.length
     setText(current.slice(0, start) + transcript + current.slice(end))
@@ -136,16 +166,24 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     if (
       useChatStore.getState().importingHistory ||
       voice.status !== 'idle' ||
-      !prepareDraftMessage(getDraft(sessionId), useUploads.getState().tasks)
+      !prepareDraftMessage(getDraft(draftKey), useUploads.getState().tasks)
     ) {
       return
     }
     // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
-    if (!ensureApiKey() || !sendMessage(sessionId)) {
+    if (!ensureApiKey()) {
+      return
+    }
+    const sent = edit
+      ? sessionId !== null && editMessage(sessionId, edit.messageId, edit.draftKey)
+      : sendMessage(sessionId)
+    if (!sent) {
       return
     }
     stopReadAloud()
-    if (isMobile) {
+    if (edit) {
+      edit.onClose()
+    } else if (isMobile) {
       textareaRef.current?.blur()
     } else {
       textareaRef.current?.focus()
@@ -154,7 +192,11 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
 
   return (
     <div
-      className={clsx(styles.wrapper, sessionId === null ? styles.home : styles.session)}
+      className={clsx(
+        styles.wrapper,
+        sessionId === null ? styles.home : styles.session,
+        edit && styles.editing
+      )}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           textareaRef.current?.focus({ preventScroll: true })
@@ -167,9 +209,10 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           ref={textareaRef}
           className={clsx(styles.textarea, recording && isMobile && styles.textareaHidden)}
           placeholder={t('chatInputPlaceholderChat')}
+          aria-label={edit ? t('editMessage') : undefined}
           rows={2}
           // 移动端不自动聚焦，避免一打开就弹出键盘
-          autoFocus={!isMobile}
+          autoFocus={autoFocus && !edit && !isMobile}
           disabled={importingHistory}
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -181,6 +224,10 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             }
           }}
           onKeyDown={(event) => {
+            if (edit && event.key === 'Escape' && !event.nativeEvent.isComposing) {
+              edit.onClose()
+              return
+            }
             // 回车只换行；移动端用界面发送按钮，桌面可用 Ctrl/Cmd+Enter 直接发送。
             if (
               event.key === 'Enter' &&
@@ -233,6 +280,11 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           </Tooltip>
         </div>
         <div className={styles.right}>
+          {edit ? (
+            <Button size="s" variant="outlined" onClick={edit.onClose}>
+              {t('cancel')}
+            </Button>
+          ) : null}
           <VoiceButton
             status={voice.status}
             disabled={!voice.available}
@@ -242,28 +294,17 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
                 voice.status !== 'idle' ||
                 (!useChatStore.getState().importingHistory && ensureApiKey())
               ) {
+                if (voice.status === 'idle') {
+                  stopReadAloud()
+                }
                 void voice.toggle()
               }
             }}
           />
-          <IconButton
-            size="m"
-            tone="primary"
-            icon={<IconPaperclipOutline16 />}
-            tooltip={t('uploadFile')}
+          <AttachmentPicker
             disabled={importingHistory}
-            onClick={() => ensureApiKey() && fileInputRef.current?.click()}
-          />
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            hidden
-            accept={ACCEPT}
-            onChange={(event) => {
-              acceptFiles(Array.from(event.target.files ?? []))
-              event.target.value = ''
-            }}
+            onChoose={() => !useChatStore.getState().importingHistory && ensureApiKey()}
+            onFiles={acceptFiles}
           />
           {streaming && sessionId ? (
             <button

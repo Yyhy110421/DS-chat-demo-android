@@ -12,12 +12,14 @@ const json = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'appl
  * 只写出本地有原件的图片，每个会话目录各写一份；其他附件只有元数据。
  */
 export const exportArchive = async (
-  sessions: Iterable<Session> | AsyncIterable<Session>
+  sessions: Iterable<Session> | AsyncIterable<Session>,
+  pinnedIds: string[] = []
 ): Promise<Blob> => {
   const manifest: Manifest = { export_format_version: EXPORT_FORMAT_VERSION }
   const entries = [{ name: MANIFEST_PATH, blob: json(manifest) }]
   const imageEntries: { name: string; blob: Blob }[] = []
   const index: SessionIndexEntry[] = []
+  const pinOrder = new Map(pinnedIds.map((id, rank) => [id, rank]))
   const originals = new Map<string, Blob | undefined>()
   for await (const session of sessions) {
     for (const message of session.messages) {
@@ -39,12 +41,16 @@ export const exportArchive = async (
       images.set(path, blob)
       return path
     })
+    data.pinned = pinOrder.has(session.id)
     entries.push({ name: sessionPath(session.id), blob: json(data) })
     for (const [name, blob] of images) {
       imageEntries.push({ name, blob })
     }
     index.push(toIndexEntry(data))
   }
+  index.sort(
+    (a, b) => (pinOrder.get(a.id) ?? pinnedIds.length) - (pinOrder.get(b.id) ?? pinnedIds.length)
+  )
   entries.push({ name: INDEX_PATH, blob: json(index) })
   return writeArchive(entries.concat(imageEntries))
 }

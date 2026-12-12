@@ -1,3 +1,4 @@
+import { useNativeBack } from '../../app/nativeBack.js'
 import clsx from 'clsx'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -30,6 +31,7 @@ export const Modal = ({
   onClose: () => void
 }) => {
   const t = useTranslate()
+  useNativeBack(true, 90, onClose)
   const titleId = useId()
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose

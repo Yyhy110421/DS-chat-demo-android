@@ -1,3 +1,4 @@
+import { recoverQuestionVersions } from '../branches.js'
 import { isWebUrl } from '../../../utils/url.js'
 import type {
   ServerToolUseBlock,
@@ -19,8 +20,40 @@ import { sessionFilesDir } from './paths.js'
 
 export type LocalSession = {
   session: Session
+  recoveredSummaries: number
+  recoveredQuestions: boolean
   /** 本会话目录下应存在的图片：ZIP 条目名 → 文件 ID */
   images: Map<string, string>
+}
+
+// 旧版把摘要写成无父节点的纯文本回答，没有归档标记。只识别未被引用且符合旧版写入特征的记录。
+const recoverLegacySummaries = (file: SessionFile) => {
+  const referenced = new Set(file.messages.map((message) => message.parent_id))
+  const ids = new Set(file.messages.map((message) => message.id))
+  if (ids.size !== file.messages.length) {
+    fail('backupInvalidBranches')
+  }
+  const messages = file.messages.filter(
+    (message) =>
+      !(
+        message.role === 'ASSISTANT' &&
+        message.parent_id === null &&
+        message.id !== file.current_message_id &&
+        !referenced.has(message.id) &&
+        message.status === 'FINISHED' &&
+        !message.thinking_enabled &&
+        !message.search_enabled &&
+        message.accumulated_token_usage === 0 &&
+        message.fragments.length === 1 &&
+        message.fragments[0].type === 'RESPONSE' &&
+        message.fragments[0].content.trim()
+      )
+  )
+  const recoveredSummaries = file.messages.length - messages.length
+  if (recoveredSummaries && !messages.length) {
+    fail('backupInvalidBranches')
+  }
+  return { messages, recoveredSummaries }
 }
 
 const time = (value: string) => Date.parse(value)
@@ -238,13 +271,18 @@ const toAssistant = (message: ChatMessage): AssistantMessage => {
 const buildTree = (file: SessionFile): Pick<Session, 'messages' | 'rootMessageId'> => {
   const sorted = [...file.messages].sort((a, b) => a.id - b.id)
   const byId = new Map<number, Message>()
+  const answered = new Set(sorted.filter((m) => m.role === 'ASSISTANT').map((m) => m.parent_id))
   const messages = sorted.map((message) => {
     const { id, parent_id } = message
     const parent = parent_id === null ? undefined : byId.get(parent_id)
     if (
       byId.has(id) ||
       (parent_id === null ? message.role !== 'USER' : !parent) ||
-      (parent && parent.role === (message.role === 'USER' ? 'user' : 'assistant'))
+      (parent?.role === 'assistant' && message.role === 'ASSISTANT') ||
+      (parent?.role === 'user' &&
+        message.role === 'USER' &&
+        (!answered.has(id) ||
+          (parent.parentId && byId.get(Number(parent.parentId))?.role !== 'assistant')))
     ) {
       fail('backupInvalidBranches')
     }
@@ -272,16 +310,17 @@ const buildTree = (file: SessionFile): Pick<Session, 'messages' | 'rootMessageId
 
 /** 转换单个会话，并列出本会话目录下需要从 ZIP 读取的图片。 */
 export const toLocalSession = (file: SessionFile): LocalSession => {
+  const { messages, recoveredSummaries } = recoverLegacySummaries(file)
   const session: Session = {
     id: file.id,
     // 空标题按「新对话」显示，导出时还原为 null。
     title: file.title ?? '',
     createdAt: time(file.inserted_at),
     updatedAt: time(file.updated_at),
-    ...buildTree(file),
+    ...buildTree({ ...file, messages }),
   }
   const images = new Map<string, string>()
-  for (const message of file.messages) {
+  for (const message of messages) {
     for (const item of message.fragments) {
       if (item.type !== 'FILE') {
         continue
@@ -306,5 +345,6 @@ export const toLocalSession = (file: SessionFile): LocalSession => {
       }
     }
   }
-  return { session, images }
+  const restored = recoverQuestionVersions(session)
+  return { session: restored, images, recoveredSummaries, recoveredQuestions: restored !== session }
 }

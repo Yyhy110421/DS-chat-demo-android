@@ -6,13 +6,21 @@ import type { ChatModel, CreateMessageRequest } from '../api/types.js'
 import { extractFileIds, getFileErrorCode, isRetryableApiError } from '../api/errors.js'
 import {
   cancelUpload,
+  clearUploadTasks,
   checkImageFileIds,
   describeUploadError,
   uploadAttachment,
   useUploads,
 } from '../attachments.js'
-import { useSettings } from '../settings.js'
-import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
+import { setPinnedSessions, setSessionPinned, useSettings } from '../settings.js'
+import { clearImageThumbnails } from '../imageThumbnail.js'
+import { clearHistorySearch, removeHistorySearchDocument } from './historySearch.js'
+import {
+  appendBranch,
+  getVisibleMessages,
+  restoreOriginalMessages,
+  selectVersion,
+} from './branches.js'
 import * as db from './db.js'
 import {
   clearAllDrafts,
@@ -21,18 +29,35 @@ import {
   getDraft,
   prepareDraftMessage,
 } from './drafts.js'
-import { compressContext, compressUpToResult } from './compress.js'
+import {
+  CONTEXT_LIMIT,
+  assembleCheckpoint,
+  batchPart,
+  canProcessNextBatch,
+  draftKey,
+  extractPart,
+  coveredCount,
+  estimateRequestTokens,
+  estimateTokens,
+  planCompressionBatches,
+  refineCheckpoint,
+  type CompressProgress,
+  type CompressResult,
+} from './compress.js'
 import { createLatestReminder } from './latestReminder.js'
 import {
   applyEvent,
   canContinueReply,
-  getContextRounds,
+  getHistoryContext,
   settleReply,
   toRequestMessages,
 } from './reply.js'
 import {
   toSessionSummary,
   type AssistantMessage,
+  type CompressionDraft,
+  type CompressionReport,
+  type ContextCheckpoint,
   type FileAttachment,
   type Message,
   type Session,
@@ -52,6 +77,7 @@ const SAFETY_CHECK = { level: 'high' } as const
 const FILE_RETRY_LIMIT = 2
 /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
 const FILE_RETRY_BASE_DELAY = 1000
+const STREAM_UPDATE_INTERVAL = 80
 
 /** 阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。 */
 const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
@@ -120,6 +146,7 @@ const pendingFiles = new Map<string, db.StoredFile[]>()
 const deletingSessions = new Set<string>()
 const deletionTasks = new Set<Promise<boolean>>()
 const streamFlushes = new Map<string, () => void>()
+const compressionControllers = new Map<string, AbortController>()
 let accessSequence = 0
 let historyEpoch = 0
 let initTask: Promise<void> | undefined
@@ -138,6 +165,7 @@ const trimSessionCache = () => {
       (id) =>
         id !== state.activeId &&
         !Object.hasOwn(state.streaming, id) &&
+        !compressionControllers.has(id) &&
         !unsavedSessions.has(id) &&
         !deletingSessions.has(id)
     )
@@ -187,20 +215,20 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
     ),
   }))
 
-const persist = (sessionId: string) => {
+const persist = (sessionId: string): Promise<boolean> | false => {
   const session = getSession(sessionId)
   if (session) {
     unsavedSessions.add(sessionId)
     if (deletingSessions.has(sessionId)) {
-      return
+      return false
     }
     const epoch = historyEpoch
     const files = pendingFiles.get(sessionId)
-    void db
+    return db
       .saveSession(session, files)
       .then(() => {
         if (epoch !== historyEpoch || !getSession(sessionId)) {
-          return
+          return false
         }
         if (pendingFiles.get(sessionId) === files) {
           pendingFiles.delete(sessionId)
@@ -214,6 +242,7 @@ const persist = (sessionId: string) => {
           }))
           trimSessionCache()
         }
+        return true
       })
       .catch((error: unknown) => {
         db.reportStorageError('save session')(error)
@@ -222,8 +251,10 @@ const persist = (sessionId: string) => {
             sessionSaveErrors: { ...state.sessionSaveErrors, [sessionId]: true },
           }))
         }
+        return false
       })
   }
+  return false
 }
 
 export const retrySaveSessions = () => {
@@ -232,7 +263,7 @@ export const retrySaveSessions = () => {
   }
 }
 
-/** 离开前先合并尚未绘制的增量；隐藏期间浏览器可能暂停动画帧。 */
+/** 离开前先合并尚未绘制的增量；隐藏期间浏览器可能限制计时器。 */
 export const bindChatPersistence = () => {
   const save = () => {
     if (get().importingHistory) {
@@ -351,7 +382,7 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
       if (!stored) {
         throw new Error(`Session ${id} is missing from local storage`)
       }
-      const settled = settleInterrupted(normalizeSession(stored))
+      const settled = settleInterrupted(restoreOriginalMessages(stored))
       // 读取期间可能已在列表重命名，保留最新元数据，不能让旧读取覆盖它。
       const session = sameSummary(settled, summary) ? settled : { ...settled, ...summary }
       touchSession(id)
@@ -397,12 +428,15 @@ const waitForIdle = (sessionId?: string) =>
  * 替换历史对话：先写入暂存，成功后原子替换旧记录；写入为空即删除全部会话与附件。
  * 期间停止生成并禁止修改会话；失败时清除暂存，保留原有记录。
  */
-export const replaceHistory = async (write: () => Promise<void>): Promise<number> => {
+export const replaceHistory = async (write: () => Promise<string[]>): Promise<number> => {
   if (get().importingHistory) {
     throw new Error('History replacement is already in progress')
   }
   set({ importingHistory: true })
   try {
+    for (const controller of compressionControllers.values()) {
+      controller.abort()
+    }
     for (const controller of Object.values(get().streaming)) {
       controller.abort()
     }
@@ -414,8 +448,9 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     await waitForIdle()
     await db.clearStaging()
     let summaries: SessionSummary[]
+    let pinned: string[]
     try {
-      await write()
+      pinned = await write()
       summaries = await db.commitStaging()
     } catch (error) {
       await db.clearStaging().catch(db.reportStorageError('clear unfinished history replacement'))
@@ -425,6 +460,10 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     unsavedSessions.clear()
     pendingFiles.clear()
     clearAllDrafts()
+    clearUploadTasks()
+    clearImageThumbnails()
+    clearHistorySearch()
+    setPinnedSessions(pinned)
     set({
       ready: true,
       initError: false,
@@ -476,12 +515,32 @@ export const renameSession = (id: string, title: string) => {
     updateSession(id, (session) => ({ ...session, title }))
     persist(id)
   } else {
+    const before = get().sessions.find((session) => session.id === id)
     set((state) => ({
       sessions: state.sessions.map((session) =>
         session.id === id ? { ...session, title } : session
       ),
     }))
-    void db.renameSession(id, title).catch(db.reportStorageError('rename session'))
+    const epoch = historyEpoch
+    const savedTitle = before?.title
+    void db.renameSession(id, title).catch((error) => {
+      db.reportStorageError('rename session')(error)
+      if (epoch !== historyEpoch || savedTitle === undefined) {
+        return
+      }
+      const cached = getSession(id)
+      if (cached) {
+        if (cached.title === title) {
+          persist(id)
+        }
+        return
+      }
+      set((state) => ({
+        sessions: state.sessions.map((item) =>
+          item.id === id && item.title === title ? { ...item, title: savedTitle } : item
+        ),
+      }))
+    })
   }
 }
 
@@ -495,6 +554,17 @@ export const removeSession = (id: string): Promise<boolean> => {
   return task
 }
 
+export const removeSessions = async (ids: string[]): Promise<string[]> => {
+  const epoch = historyEpoch
+  const failed: string[] = []
+  for (const id of ids) {
+    if (historyEpoch !== epoch || !(await removeSession(id))) {
+      failed.push(id)
+    }
+  }
+  return failed
+}
+
 const removeSessionData = async (id: string): Promise<boolean> => {
   if (get().importingHistory || deletingSessions.has(id)) {
     return false
@@ -502,6 +572,7 @@ const removeSessionData = async (id: string): Promise<boolean> => {
   const epoch = historyEpoch
   deletingSessions.add(id)
   try {
+    compressionControllers.get(id)?.abort()
     getStreamController(id)?.abort()
     // 等本会话的流收尾，避免删除之后又被收尾保存写回来。
     await waitForIdle(id)
@@ -513,6 +584,8 @@ const removeSessionData = async (id: string): Promise<boolean> => {
       return true
     }
     sessionLoads.delete(id)
+    void removeHistorySearchDocument(id)
+    setSessionPinned(id, false)
     sessionAccess.delete(id)
     unsavedSessions.delete(id)
     pendingFiles.delete(id)
@@ -561,7 +634,6 @@ export const sendMessage = (targetSessionId: string | null) => {
   if (!prepared) {
     return false
   }
-  const { text, files } = prepared
   const now = Date.now()
   let sessionId = targetSessionId
   if (
@@ -591,21 +663,24 @@ export const sendMessage = (targetSessionId: string | null) => {
   if (!current) {
     return false
   }
-  const history = getVisibleMessages(current)
+  const path = getVisibleMessages(current)
+  // 导入的分支有时停在尚未回答的提问。新提问是同级版本，不能连成两个 USER。
+  const history = path.at(-1)?.role === 'user' ? path.slice(0, -1) : path
+  return submitDraft(sessionId, history, targetSessionId, prepared)
+}
+
+const submitDraft = (
+  sessionId: string,
+  history: Message[],
+  draftKey: string | symbol | null,
+  { text, files, newFiles }: NonNullable<ReturnType<typeof prepareDraftMessage>>
+) => {
+  const now = Date.now()
   const question: UserMessage = {
     id: createId(),
     role: 'user',
     content: text,
-    files: files.map(({ id, serverId, name, size, isImage, mimeType }) => ({
-      id,
-      serverId,
-      // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-      imageSizeChecked: isImage,
-      name,
-      size,
-      isImage,
-      mimeType,
-    })),
+    files,
     createdAt: now,
   }
   const reply = createReply()
@@ -613,14 +688,11 @@ export const sendMessage = (targetSessionId: string | null) => {
     ...appendBranch(session, history.at(-1)?.id ?? null, [question, reply]),
     updatedAt: now,
   }))
-  if (files.length > 0) {
-    pendingFiles.set(sessionId, [
-      ...(pendingFiles.get(sessionId) ?? []),
-      ...files.map(({ id, blob }) => ({ id, blob })),
-    ])
+  if (newFiles.length > 0) {
+    pendingFiles.set(sessionId, [...(pendingFiles.get(sessionId) ?? []), ...newFiles])
   }
   persist(sessionId)
-  clearSentDraft(targetSessionId)
+  clearSentDraft(draftKey)
   void streamReply(sessionId, reply, { history, question })
   return true
 }
@@ -651,8 +723,8 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
   void streamReply(sessionId, reply, { history, question })
 }
 
-/** 编辑提问后新增同父版本，保留原文件；旧问题的所有回答与后续对话仍可切回。 */
-export const editMessage = (sessionId: string, messageId: string, content: string): boolean => {
+/** 将编辑草稿提交为同父版本，旧提问及其后续对话仍可切回。 */
+export const editMessage = (sessionId: string, messageId: string, draftKey: symbol): boolean => {
   if (get().importingHistory || deletingSessions.has(sessionId)) {
     return false
   }
@@ -663,25 +735,13 @@ export const editMessage = (sessionId: string, messageId: string, content: strin
   const path = getVisibleMessages(session)
   const index = path.findIndex((message) => message.id === messageId)
   const previous = path[index]
-  const text = content.trim()
-  if (previous?.role !== 'user' || (!text && previous.files.length === 0)) {
+  const prepared = prepareDraftMessage(getDraft(draftKey), useUploads.getState().tasks)
+  if (previous?.role !== 'user' || !prepared) {
     return false
   }
-  const question: UserMessage = {
-    id: createId(),
-    role: 'user',
-    content: text,
-    files: previous.files,
-    createdAt: Date.now(),
-  }
-  const reply = createReply()
-  updateSession(sessionId, (s) => ({
-    ...appendBranch(s, path[index - 1]?.id ?? null, [question, reply]),
-    updatedAt: Date.now(),
-  }))
-  persist(sessionId)
-  void streamReply(sessionId, reply, { history: path.slice(0, index), question })
-  return true
+  const existingFiles = new Map(previous.files.map((file) => [file.id, file]))
+  const files = prepared.files.map((file) => existingFiles.get(file.id) ?? file)
+  return submitDraft(sessionId, path.slice(0, index), draftKey, { ...prepared, files })
 }
 
 export const selectMessageVersion = (sessionId: string, messageId: string) => {
@@ -691,6 +751,7 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
   if (getStreamController(sessionId)) {
     return
   }
+  compressionControllers.get(sessionId)?.abort()
   updateSession(sessionId, (session) => selectVersion(session, messageId))
   persist(sessionId)
 }
@@ -728,7 +789,17 @@ export const continueReply = (sessionId: string, messageId: string) => {
     error: undefined,
   }
   updateReply(sessionId, reply)
-  updateSession(sessionId, (s) => ({ ...s, updatedAt: Date.now() }))
+  // 续写沿用原回答 ID，但正文即将改变，不能继续复用该边界的旧摘要或分段。
+  updateSession(sessionId, (s) => ({
+    ...s,
+    updatedAt: Date.now(),
+    contextCheckpoints: s.contextCheckpoints?.filter(
+      (point) => point.boundaryMessageId !== messageId
+    ),
+    compressionDrafts: s.compressionDrafts?.filter((part) => part.lastReplyId !== messageId),
+    compressionIssue:
+      s.compressionIssue?.lastReplyId === messageId ? undefined : s.compressionIssue,
+  }))
   persist(sessionId)
   void streamReply(sessionId, reply, { history: path.slice(0, -2), question, prefix: previous })
 }
@@ -792,7 +863,12 @@ const saveServerIds = (sessionId: string, serverIds: ReadonlyMap<string, string 
  * 附件的服务端 id：已有直接用；正在上传的等待同一任务；否则读取本地原件补传。
  * 本地也没有原件（导入的文档附件只有元数据）时返回 null，该附件只展示、不进入请求。
  */
-const ensureServerId = async (apiKey: string, file: FileAttachment): Promise<string | null> => {
+const ensureServerId = async (
+  apiKey: string,
+  file: FileAttachment,
+  signal: AbortSignal
+): Promise<string | null> => {
+  throwIfAborted(signal)
   if (file.serverId) {
     return file.serverId
   }
@@ -801,6 +877,7 @@ const ensureServerId = async (apiKey: string, file: FileAttachment): Promise<str
     return task.serverId
   }
   const blob = await db.loadFile(file.id)
+  throwIfAborted(signal)
   if (!blob) {
     return null
   }
@@ -829,11 +906,18 @@ const refreshRequest = (sessionId: string, request: Request): Request => {
  * - 历史轮次（仅进入上下文的）中没有 serverId 的附件，多为导入的图片：从最新的消息往前逐张补传，
  *   失败静默跳过，该附件不进入本次请求，下次发送时再试。
  */
-const prepareFiles = async (sessionId: string, request: Request, signal: AbortSignal) => {
+const prepareFiles = async (
+  sessionId: string,
+  request: Request,
+  signal: AbortSignal,
+  checkpoints?: ContextCheckpoint[]
+) => {
+  throwIfAborted(signal)
   const epoch = historyEpoch
   // 服务端判定 file_id 失效时会清掉会话里的 serverId，先用最新消息替换请求快照，
   // 否则快照里仍是旧 id，补传会直接复用它。
   request = refreshRequest(sessionId, request)
+  const { rounds, covered } = getHistoryContext(request.history, checkpoints)
   const apiKey = useSettings.getState().apiKey ?? ''
   const serverIds = new Map<string, string>()
   // 停止生成立即生效；上传本身不取消（输入框与其他消息可能共用同一任务），完成后照常写回 serverId
@@ -843,7 +927,7 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
   // 旧图片超限时先清除 ID，交给下方已有的附件补传流程。
   const files = [
     ...request.question.files,
-    ...getContextRounds(request.history).flatMap(([user]) => user.files),
+    ...rounds.slice(covered).flatMap(([user]) => user.files),
   ]
   const checked = await Promise.race([checkImageFileIds(files, signal), aborted])
   if (checked.size > 0) {
@@ -852,7 +936,7 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
   }
   const uploads = Promise.allSettled(
     request.question.files.map(async (file) => {
-      const serverId = await ensureServerId(apiKey, file)
+      const serverId = await ensureServerId(apiKey, file, signal)
       if (serverId && serverId !== file.serverId) {
         serverIds.set(file.id, serverId)
       }
@@ -870,7 +954,8 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
   }
 
   const pending = new Map<string, FileAttachment>()
-  for (const [user] of getContextRounds(request.history).reverse()) {
+  const history = getHistoryContext(request.history, checkpoints)
+  for (const [user] of history.rounds.slice(history.covered).reverse()) {
     for (const file of user.files) {
       if (!file.serverId && !serverIds.has(file.id) && !pending.has(file.id)) {
         pending.set(file.id, file)
@@ -880,7 +965,7 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
   for (const file of pending.values()) {
     throwIfAborted(signal)
     try {
-      const serverId = await Promise.race([ensureServerId(apiKey, file), aborted])
+      const serverId = await Promise.race([ensureServerId(apiKey, file, signal), aborted])
       if (serverId) {
         serverIds.set(file.id, serverId)
         saveServerIds(sessionId, new Map([[file.id, serverId]]))
@@ -890,19 +975,11 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
     }
   }
 
-  // 用补齐后的会话重新取历史与提问，保证请求里都是 serverId
-  const session = getSession(sessionId)
-  const resolve = <T extends Message>(message: T): T =>
-    (session?.messages.find((m) => m.id === message.id) as T | undefined) ?? message
-  return {
-    history: request.history.map(resolve),
-    question: resolve(request.question),
-    prefix: request.prefix,
-  }
+  return refreshRequest(sessionId, request)
 }
 
 /** 本次请求实际会用到的服务端 file_id */
-const collectServerFileIds = (request: Request): Set<string> => {
+const collectServerFileIds = (request: Request, checkpoints?: ContextCheckpoint[]): Set<string> => {
   const ids = new Set<string>()
   const add = (files: FileAttachment[]) => {
     for (const file of files) {
@@ -912,7 +989,8 @@ const collectServerFileIds = (request: Request): Set<string> => {
     }
   }
   add(request.question.files)
-  for (const [user] of getContextRounds(request.history)) {
+  const { rounds, covered } = getHistoryContext(request.history, checkpoints)
+  for (const [user] of rounds.slice(covered)) {
     add(user.files)
   }
   return ids
@@ -932,7 +1010,10 @@ const reuploadInvalidatedFiles = (sessionId: string, request: Request, error: un
   const targets =
     mentioned.length > 0
       ? new Set(mentioned)
-      : collectServerFileIds(refreshRequest(sessionId, request))
+      : collectServerFileIds(
+          refreshRequest(sessionId, request),
+          getSession(sessionId)?.contextCheckpoints
+        )
   const session = getSession(sessionId)
   if (targets.size === 0 || !session) {
     return false
@@ -986,16 +1067,17 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
  * 服务端判定 file_id 失效时重新补传后重发，退避重试且次数有上限，超过则按原始报错收尾。
  */
 const streamReply = async (sessionId: string, initial: AssistantMessage, request: Request) => {
+  compressionControllers.get(sessionId)?.abort()
   const controller = new AbortController()
   if (!getSession(sessionId)?.title) {
     titleRequests.add(controller)
   }
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
-  let frame = 0
+  let flushTimer: ReturnType<typeof setTimeout> | undefined
   const flush = () => {
-    cancelAnimationFrame(frame)
-    frame = 0
+    clearTimeout(flushTimer)
+    flushTimer = undefined
     updateReply(sessionId, reply)
   }
   streamFlushes.set(sessionId, flush)
@@ -1006,34 +1088,77 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
       let preparing = true
       let receivedContent = false
       try {
-        const prepared = await prepareFiles(sessionId, request, controller.signal)
-        preparing = false
-        // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
-        const latestReminder = prepared.prefix
-          ? prepared.prefix.latestReminder
+        const latestReminder = request.prefix
+          ? request.prefix.latestReminder
           : createLatestReminder(useSettings.getState())
+        if (attempt === 0) {
+          const currentRequest = refreshRequest(sessionId, request)
+          const current = getHistoryContext(
+            currentRequest.history,
+            getSession(sessionId)?.contextCheckpoints
+          )
+          const estimated =
+            estimateRequestTokens(
+              toRequestMessages(
+                current,
+                currentRequest.question,
+                currentRequest.prefix,
+                initial.thinking,
+                latestReminder
+              )
+            ) + estimateTokens(SYSTEM_PROMPT)
+          if (estimated >= CONTEXT_LIMIT) {
+            const covered = coveredCount(current.rounds)
+            const report = getSession(sessionId)?.compressionIssue
+            const alreadyRefused =
+              report &&
+              report.firstReplyId === current.rounds[current.covered]?.[1].id &&
+              report.lastReplyId === current.rounds[report.toRound - 1]?.[1].id &&
+              (report?.failure.reason === 'refusal' || report?.failure.reason === 'content_risk')
+            if (covered > current.covered && !alreadyRefused) {
+              await runCompression(sessionId, current, covered, undefined, controller.signal)
+            }
+          }
+        }
+        // 取消压缩可能发生在补传期间，此时按恢复后的历史重新补齐附件。
+        let prepared: Request
+        let checkpoints: ContextCheckpoint[] | undefined
+        do {
+          checkpoints = getSession(sessionId)?.contextCheckpoints
+          prepared = await prepareFiles(sessionId, request, controller.signal, checkpoints)
+        } while (checkpoints !== getSession(sessionId)?.contextCheckpoints)
+        preparing = false
+        throwIfAborted(controller.signal)
         reply = { ...reply, latestReminder }
         updateReply(sessionId, reply)
         persist(sessionId)
-        // 真压缩：上下文过长时把更早的轮次换成摘要；失败则原样发送。
-        const historySummary = await compressContext(
-          prepared.history,
-          useSettings.getState().apiKey ?? '',
-          controller.signal,
-          getSession(sessionId)?.compressed
-        )
-          if (historySummary && historySummary !== getSession(sessionId)?.compressed) {
-            updateSession(sessionId, (session) => ({ ...session, compressed: historySummary }))
-            persist(sessionId)
-          }
+        if (
+          !prepared.question.content.trim() &&
+          !prepared.question.files.some((file) => file.serverId)
+        ) {
+          reply = settleReply(reply, 'error', Date.now(), {
+            kind: 'upload',
+            message: '',
+            localMessage: { key: 'fileMissing' },
+            retryable: false,
+          })
+          break
+        }
         const messages = toRequestMessages(
-          prepared.history,
+          getHistoryContext(prepared.history, checkpoints),
           prepared.question,
           prepared.prefix,
           initial.thinking ?? false,
-          latestReminder,
-          historySummary
+          latestReminder
         )
+        if (estimateRequestTokens(messages) + estimateTokens(SYSTEM_PROMPT) >= CONTEXT_LIMIT) {
+          reply = settleReply(reply, 'error', Date.now(), {
+            kind: 'protocol',
+            message:
+              '当前请求仍超过上下文上限。请打开「上下文」查看压缩进度和失败原因，缩小本次发送的内容后再试。',
+          })
+          break
+        }
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',
           {
@@ -1062,11 +1187,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
             titleRequests.delete(controller)
           }
-          reply = applyEvent(reply, event, Date.now(), blockIndexes)
-          if (document.visibilityState === 'hidden') {
-            flush()
-          } else {
-            frame ||= requestAnimationFrame(flush)
+          const nextReply = applyEvent(reply, event, Date.now(), blockIndexes)
+          if (nextReply !== reply) {
+            reply = nextReply
+            flushTimer ??= setTimeout(flush, STREAM_UPDATE_INTERVAL)
           }
         }
         reply = settleReply(reply, 'done', Date.now())
@@ -1120,7 +1244,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   } finally {
     titleRequests.delete(controller)
     streamFlushes.delete(sessionId)
-    cancelAnimationFrame(frame)
+    clearTimeout(flushTimer)
     updateReply(sessionId, reply)
     set((state) => ({
       streaming: Object.fromEntries(
@@ -1131,37 +1255,321 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   }
 }
 
-/** 手动压缩：把前 covered 轮换成摘要并落库；被覆盖的原文只给用户看，不再发给模型 */
-export const compressSessionNow = async (
+const storageFailure = {
+  ok: false,
+  error: '本批摘要保存失败，仍保留上次成功的进度',
+  failure: { stage: { name: '保存摘要', part: 1, total: 1 }, reason: 'storage' },
+} as const
+
+const runCompression = async (
   sessionId: string,
+  context: ReturnType<typeof getHistoryContext>,
   covered: number,
-  onProgress?: (done: number, total: number) => void
-): Promise<{ ok: boolean; error?: string; compressed?: { summary: string; covered: number } }> => {
-  const session = getSession(sessionId)
-  if (!session) return { ok: false, error: '找不到这个会话' }
-  if (session.compressed && session.compressed.covered >= covered) {
-    return { ok: false, error: `第 ${covered} 轮之前已经压缩过了` }
+  onProgress?: CompressProgress,
+  parentSignal?: AbortSignal,
+  supplement?: { report: CompressionReport; text: string }
+): Promise<CompressResult> => {
+  if (!context.rounds[covered - 1] || covered <= context.covered) {
+    return { ok: false, error: '当前分支没有新增的可压缩内容' }
   }
-  const result = await compressUpToResult(
-    session.messages,
-    useSettings.getState().apiKey ?? '',
-    new AbortController().signal,
+  const currentTask = compressionControllers.get(sessionId)
+  if (currentTask) {
+    return { ok: false, error: '正在压缩这段对话' }
+  }
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  parentSignal?.addEventListener('abort', abort, { once: true })
+  if (parentSignal?.aborted) {
+    abort()
+  }
+  compressionControllers.set(sessionId, controller)
+  const epoch = historyEpoch
+  const cancelled = () =>
+    controller.signal.aborted ||
+    historyEpoch !== epoch ||
+    get().importingHistory ||
+    deletingSessions.has(sessionId)
+  const initial = getSession(sessionId)
+  const batches = planCompressionBatches(
+    context.rounds,
+    context.covered,
     covered,
-    session.compressed,
-    onProgress
+    initial?.compressionDrafts
   )
-  if (!result.ok) return { ok: false, error: result.error }
-  updateSession(sessionId, (current) => ({ ...current, compressed: result.result }))
-  persist(sessionId)
-  return { ok: true, compressed: result.result }
+  const targetReplyId = context.rounds[covered - 1][1].id
+  const drafts = new Map((initial?.compressionDrafts ?? []).map((part) => [draftKey(part), part]))
+  let savedThrough = context.covered
+  let checkpoint = context.checkpoint
+  let runBoundary: string | undefined
+  let issue: CompressionReport | undefined
+  let consecutiveFailures = 0
+  let nextBatch = 0
+  const stopped = { ok: false, error: '本次压缩已停止' } as const
+  const apiKey = useSettings.getState().apiKey ?? ''
+
+  // 一次事务内保存连续摘要、未接上的分段与首个缺口。占用量和聊天请求只看连续摘要。
+  const save = async (next?: ContextCheckpoint) => {
+    const session = getSession(sessionId)
+    if (!session || cancelled()) {
+      return false
+    }
+    const points = next
+      ? [
+          ...(session.contextCheckpoints ?? []).filter(
+            (point) =>
+              point.boundaryMessageId !== next.boundaryMessageId &&
+              point.boundaryMessageId !== runBoundary
+          ),
+          next,
+        ]
+      : session.contextCheckpoints
+    const pending = [...drafts.values()]
+    updateSession(sessionId, (current) => ({
+      ...current,
+      contextCheckpoints: points,
+      compressionDrafts: pending,
+      compressionIssue: issue,
+    }))
+    if (!(await persist(sessionId))) {
+      updateSession(sessionId, (current) =>
+        current.compressionDrafts === pending
+          ? {
+              ...current,
+              contextCheckpoints: session.contextCheckpoints,
+              compressionDrafts: session.compressionDrafts,
+              compressionIssue: session.compressionIssue,
+            }
+          : current
+      )
+      return false
+    }
+    if (next) {
+      checkpoint = next
+      runBoundary = next.boundaryMessageId
+    }
+    return true
+  }
+
+  // 若刚补齐一个缺口，一次拼回其后所有连续成功的批次，不再调用模型提取。
+  const commitReady = async () => {
+    const ready: CompressionDraft[] = []
+    let through = savedThrough
+    while (nextBatch < batches.length) {
+      const current = batches[nextBatch]
+      const complete: CompressionDraft[] = []
+      for (let part = 0; part < current.parts.length; part++) {
+        const draft = drafts.get(draftKey(batchPart(context.rounds, current, part)))
+        if (!draft) {
+          break
+        }
+        complete.push(draft)
+      }
+      if (complete.length !== current.parts.length) {
+        break
+      }
+      ready.push(...complete)
+      through = current.toRound
+      nextBatch++
+    }
+    if (!ready.length) {
+      return save()
+    }
+    const next = assembleCheckpoint(context.rounds, through, checkpoint, ready)
+    if (cancelled()) {
+      return false
+    }
+    for (const draft of ready) {
+      drafts.delete(draftKey(draft))
+    }
+    if (!(await save(next))) {
+      return false
+    }
+    savedThrough = through
+    return true
+  }
+
+  try {
+    for (const [index, batch] of batches.entries()) {
+      if (index < nextBatch) {
+        continue
+      }
+      const position = { index: index + 1, count: batches.length }
+      for (const part of batch.parts.keys()) {
+        if (cancelled()) {
+          return stopped
+        }
+        const range = batchPart(context.rounds, batch, part)
+        const key = draftKey(range)
+        onProgress?.(part, batch.parts.length, position)
+        if (!drafts.has(key)) {
+          const note = supplement?.report
+          const manual =
+            note &&
+            note === initial?.compressionIssue &&
+            note.firstReplyId === range.firstReplyId &&
+            note.lastReplyId === range.lastReplyId &&
+            note.failure.stage.part === range.part &&
+            note.failure.stage.total === range.total &&
+            supplement.text.trim()
+          const result = manual
+            ? {
+                ok: true as const,
+                facts: {
+                  profile: '',
+                  preferences: '',
+                  ongoing: `用户补充（第 ${batch.fromRound}–${batch.toRound} 轮，第 ${range.part} 段）：${manual}`,
+                },
+              }
+            : await extractPart(batch, part, apiKey, controller.signal)
+          if (cancelled()) {
+            return stopped
+          }
+          if (!result.ok) {
+            if (!result.failure) {
+              return result
+            }
+            issue ??= {
+              error: result.error,
+              failure: result.failure,
+              batchIndex: position.index,
+              batchCount: position.count,
+              fromRound: batch.fromRound,
+              toRound: batch.toRound,
+              savedThrough,
+              firstReplyId: range.firstReplyId,
+              lastReplyId: range.lastReplyId,
+              targetReplyId,
+            }
+            if (!(await save())) {
+              return cancelled() ? stopped : storageFailure
+            }
+            // 单段异常不应阻塞其余材料。认证错误、连续故障等情况不再批量发请求。
+            consecutiveFailures++
+            if (consecutiveFailures >= 2 || !canProcessNextBatch(result.failure)) {
+              return { ok: false, error: issue.error, failure: issue.failure }
+            }
+            continue
+          }
+          consecutiveFailures = 0
+          drafts.set(key, { ...range, facts: result.facts })
+        } else if (index !== nextBatch || part + 1 < batch.parts.length) {
+          continue
+        }
+        if (!(await commitReady())) {
+          return cancelled() ? stopped : storageFailure
+        }
+        if (cancelled()) {
+          return stopped
+        }
+        onProgress?.(part + 1, batch.parts.length, position)
+        if (index < nextBatch) {
+          break
+        }
+      }
+    }
+    if (issue) {
+      return { ok: false, error: issue.error, failure: issue.failure }
+    }
+    if (!checkpoint || savedThrough !== covered) {
+      return { ok: false, error: '仍有未完成的压缩段，已保留原文' }
+    }
+    if (checkpoint.shortened && !cancelled()) {
+      const refined = await refineCheckpoint(
+        checkpoint,
+        context.rounds,
+        covered,
+        apiKey,
+        controller.signal
+      )
+      if (refined && !cancelled() && !(await save(refined))) {
+        return storageFailure
+      }
+    }
+    if (cancelled()) {
+      return stopped
+    }
+    return { ok: true, ...checkpoint }
+  } catch (error) {
+    if (cancelled()) {
+      return stopped
+    }
+    throw error
+  } finally {
+    parentSignal?.removeEventListener('abort', abort)
+    if (compressionControllers.get(sessionId) === controller) {
+      compressionControllers.delete(sessionId)
+    }
+  }
 }
 
-/** 取消压缩：恢复把全部轮次原文发给模型 */
+/** 手动压缩：用当前分支的回答 ID 定位截止点。 */
+export const compressSessionNow = async (
+  sessionId: string,
+  boundaryMessageId: string,
+  onProgress?: CompressProgress,
+  supplement?: { report: CompressionReport; text: string }
+): Promise<CompressResult> => {
+  const session = getSession(sessionId)
+  if (!session) {
+    return { ok: false, error: '找不到这个会话' }
+  }
+  if (getStreamController(sessionId) || get().importingHistory || deletingSessions.has(sessionId)) {
+    return { ok: false, error: '当前对话正在处理，请稍后压缩' }
+  }
+  const context = getHistoryContext(getVisibleMessages(session), session.contextCheckpoints)
+  const covered = context.rounds.findIndex(([, reply]) => reply.id === boundaryMessageId) + 1
+  return runCompression(sessionId, context, covered, onProgress, undefined, supplement)
+}
+
+export const stopCompressionNow = (sessionId: string): void => {
+  compressionControllers.get(sessionId)?.abort()
+}
+
+/** 旧版已覆盖全部历史时，不必清除或重新向模型发送原文。 */
+export const refreshLocalExamples = async (id: string): Promise<CompressResult> => {
+  const session = getSession(id)
+  if (
+    !session ||
+    getStreamController(id) ||
+    compressionControllers.has(id) ||
+    get().importingHistory ||
+    deletingSessions.has(id)
+  ) {
+    return { ok: false, error: '当前对话正在处理，请稍后更新' }
+  }
+  const points = session.contextCheckpoints
+  const { rounds, covered, checkpoint } = getHistoryContext(getVisibleMessages(session), points)
+  if (!points || !checkpoint?.memoryIndex) {
+    return { ok: false, error: '当前分支没有可更新的分节摘要' }
+  }
+  const next = assembleCheckpoint(rounds, covered, checkpoint, [])
+  const updated = points.map((point) => (point === checkpoint ? next : point))
+  updateSession(id, (current) => ({ ...current, contextCheckpoints: updated }))
+  if (!(await persist(id))) {
+    updateSession(id, (current) =>
+      current.contextCheckpoints === updated ? { ...current, contextCheckpoints: points } : current
+    )
+    return storageFailure
+  }
+  return { ok: true, ...next }
+}
+
+/** 恢复当前路径的原文，并阻止尚未完成的摘要稍后写回。 */
 export const clearCompressionNow = (sessionId: string): void => {
+  stopCompressionNow(sessionId)
   updateSession(sessionId, (session) => {
-    const next = { ...session }
-    delete next.compressed
-    return next
+    const path = new Set(getVisibleMessages(session).map((message) => message.id))
+    return {
+      ...session,
+      contextCheckpoints: session.contextCheckpoints?.filter(
+        (point) => !path.has(point.boundaryMessageId)
+      ),
+      compressionDrafts: session.compressionDrafts?.filter((part) => !path.has(part.lastReplyId)),
+      compressionIssue:
+        session.compressionIssue && !path.has(session.compressionIssue.lastReplyId)
+          ? session.compressionIssue
+          : undefined,
+    }
   })
   persist(sessionId)
 }

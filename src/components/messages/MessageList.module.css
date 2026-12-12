@@ -35,3 +35,9 @@
   margin: 0 auto;
   padding-bottom: 24px;
 }
+
+.history {
+  display: flex;
+  justify-content: center;
+  padding: 20px 0;
+}

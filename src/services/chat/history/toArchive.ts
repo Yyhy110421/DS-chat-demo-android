@@ -1,5 +1,5 @@
 import type { ServerToolUseBlock } from '../../api/types.js'
-import { getVisibleMessages, normalizeSession } from '../branches.js'
+import { getVisibleMessages, restoreOriginalMessages } from '../branches.js'
 import { describeReply } from '../describe.js'
 import type { AssistantMessage, Message, ReplyBlock, Session, UserMessage } from '../types.js'
 import { fail } from './errors.js'
@@ -211,23 +211,39 @@ const numberMessages = (messages: Message[]) => {
   const byId = new Map(messages.map((message) => [message.id, message]))
   const ids = new Map<string, number>()
   const ordered: Message[] = []
-  const visit = (message: Message, depth: number) => {
-    if (ids.has(message.id)) {
-      return
-    }
-    if (message.parentId) {
-      const parent = byId.get(message.parentId)
-      // 父节点缺失或成环时数据已损坏。
-      visit(parent && depth < messages.length ? parent : fail('backupInvalidBranches'), depth + 1)
-    }
-    ids.set(message.id, ordered.push(message))
+  // 某些旧会话按倒序存储。迭代访问祖先，避免长分支在手机上递归溢出。
+  if (byId.size !== messages.length) {
+    fail('backupInvalidBranches')
   }
-  messages.forEach((message) => visit(message, 0))
+  for (const leaf of messages) {
+    const stack: Message[] = []
+    let current: Message | undefined = leaf
+    while (current && !ids.has(current.id)) {
+      if (stack.length >= messages.length) {
+        fail('backupInvalidBranches')
+      }
+      stack.push(current)
+      if (!current.parentId) {
+        if (current.role !== 'user') {
+          fail('backupInvalidBranches')
+        }
+        break
+      }
+      const parent: Message = byId.get(current.parentId) ?? fail('backupInvalidBranches')
+      if (current.role === parent.role) {
+        fail('backupInvalidBranches')
+      }
+      current = parent
+    }
+    for (const item of stack.reverse()) {
+      ids.set(item.id, ordered.push(item))
+    }
+  }
   return { ordered, ids }
 }
 
 export const toSessionFile = (original: Session, exportImage: ExportImage): SessionFile => {
-  const session = normalizeSession(original)
+  const session = restoreOriginalMessages(original)
   const { ordered, ids } = numberMessages(session.messages)
   const id = (message: Message) => ids.get(message.id) ?? fail('backupInvalidBranches')
   // 提问的开关取首个回答的请求设置。
@@ -271,7 +287,7 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
 export const toIndexEntry = (file: SessionFile): SessionIndexEntry => ({
   id: file.id,
   title: file.title,
-  pinned: false,
+  pinned: file.pinned,
   message_count: file.messages.length,
   inserted_at: file.inserted_at,
   updated_at: file.updated_at,

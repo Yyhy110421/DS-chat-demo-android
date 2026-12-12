@@ -13,7 +13,11 @@ import type {
   ReplyBlock,
   ReplyStatus,
   UserMessage,
+  ContextCheckpoint,
 } from './types.js'
+import { splitContextText } from './contextText.js'
+
+const SUMMARY_PREFIX = '以下是此前对话的摘要（更早的原文已省略）：'
 
 /**
  * 文件按 Files API 的 file_id（附件的 serverId）引用：图片用 image 块，其余用 document 块。
@@ -185,8 +189,7 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
     return false
   }
   return (
-    reply.status === 'stopped' ||
-    (reply.status === 'done' && reply.stopReason === 'max_tokens')
+    reply.status === 'stopped' || (reply.status === 'done' && reply.stopReason === 'max_tokens')
   )
 }
 
@@ -199,7 +202,7 @@ const isUsableReply = (message: Message): message is AssistantMessage =>
   (message.status === 'done' || message.status === 'stopped') &&
   message.stopReason !== 'refusal' &&
   !message.blocks.some((block) => block.type === 'text' && block.isTemplate) &&
-  getReplyText(message) !== ''
+  message.blocks.some((block) => block.type === 'text' && block.text !== '')
 
 /** 有文件时用内容块数组：先文件后文本，文件按 Files API 的 file_id 引用 */
 const toUserParam = ({ content, files }: UserMessage): MessageParam => {
@@ -283,12 +286,14 @@ const toAssistantParam = (
   }
 }
 
+export type ContextRound = [UserMessage, AssistantMessage]
+
 /** 历史中会进入请求上下文的轮次：提问后紧跟可用回答的才保留 */
-export const getContextRounds = (history: Message[]): [UserMessage, AssistantMessage][] => {
-  const rounds: [UserMessage, AssistantMessage][] = []
+export const getContextRounds = (history: Message[]): ContextRound[] => {
+  const rounds: ContextRound[] = []
   for (let i = 0; i + 1 < history.length; i++) {
     const [user, reply] = [history[i], history[i + 1]]
-    if (user.role === 'user' && isUsableReply(reply)) {
+    if (user.role === 'user' && !user.isSummary && !reply.isSummary && isUsableReply(reply)) {
       rounds.push([user, reply])
       i++
     }
@@ -296,28 +301,52 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
   return rounds
 }
 
+export const getHistoryContext = (history: Message[], checkpoints?: ContextCheckpoint[]) => {
+  const rounds = getContextRounds(history)
+  let checkpoint: ContextCheckpoint | undefined
+  let covered = 0
+  if (checkpoints?.length) {
+    const points = new Map(checkpoints.map((point) => [point.boundaryMessageId, point]))
+    for (let index = rounds.length - 1; index >= 0; index--) {
+      checkpoint = points.get(rounds[index][1].id)
+      if (checkpoint?.summary.trim()) {
+        covered = index + 1
+        break
+      }
+      checkpoint = undefined
+    }
+  }
+  return { rounds, covered, checkpoint }
+}
+
+export type HistoryContext = ReturnType<typeof getHistoryContext>
+
 /**
  * 把会话转成请求的 messages：只保留「提问 + 有回答的回复」成对的轮次，最后接上本轮提问。
  * 失败或没有回答的轮次不进上下文。续写时末尾再带上本轮 assistant。
  */
 export const toRequestMessages = (
-  history: Message[],
-  question: UserMessage,
+  { rounds, covered, checkpoint }: HistoryContext,
+  question?: UserMessage,
   prefix?: AssistantMessage,
   thinking = prefix?.thinking ?? false,
-  latestReminder?: string,
-  compressed?: { summary: string; covered: number }
+  latestReminder?: string
 ): MessageParam[] => {
   const messages: MessageParam[] = []
-  // 真压缩：更早的 covered 轮原文不再发送，用一对 user/assistant 承载摘要以保持角色交替。
-  if (compressed) {
-    messages.push(
-      {
-        role: 'user',
-        content: `以下是此前对话的摘要（更早的原文已省略）：\n\n${compressed.summary}`,
-      },
-      { role: 'assistant', content: [{ type: 'text', text: '收到，我已了解此前对话的要点。' }] }
-    )
+  if (checkpoint) {
+    const parts = splitContextText(checkpoint.summary)
+    for (const [index, part] of parts.entries()) {
+      messages.push(
+        {
+          role: 'user',
+          content:
+            parts.length === 1
+              ? SUMMARY_PREFIX
+              : `${SUMMARY_PREFIX}（第 ${index + 1}/${parts.length} 段）`,
+        },
+        { role: 'assistant', content: [{ type: 'text', text: part }] }
+      )
+    }
   }
   let previousReminder: string | undefined
   const appendReminder = (reminder: string | undefined) => {
@@ -327,9 +356,7 @@ export const toRequestMessages = (
       previousReminder = reminder
     }
   }
-  // 已被摘要覆盖的轮次丢掉原文，只保留摘要 + 最近若干轮 —— 否则等于没有压缩。
-  const keptRounds = getContextRounds(history).slice(compressed?.covered ?? 0)
-  for (const [user, reply] of keptRounds) {
+  for (const [user, reply] of rounds.slice(covered)) {
     // 历史提问没有文字、附件也都没有 serverId 时，提问为空，连同回答一起省略。
     if (!user.content && toFileBlocks(user.files).length === 0) {
       continue
@@ -338,7 +365,9 @@ export const toRequestMessages = (
     messages.push(toUserParam(user), toAssistantParam(reply))
   }
   appendReminder(latestReminder)
-  messages.push(toUserParam(question))
+  if (question) {
+    messages.push(toUserParam(question))
+  }
   if (prefix?.prefix) {
     const assistant = toAssistantParam(prefix, true, thinking)
     // 没有非空白正文或有效思考时直接重发原问题，避免服务端拒绝空 Prefill。

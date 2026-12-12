@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { useUploads } from '../../services/attachments.js'
 import type { FileAttachment } from '../../services/chat/types.js'
@@ -9,6 +9,11 @@ import { FileCard } from '../files/FileCard.js'
 import { useFileView } from '../files/useFileView.js'
 import { ImagePreview } from '../base/ImagePreview.js'
 import styles from './MessageFile.module.css'
+
+const OriginalImagePreview = ({ file, onClose }: { file: FileAttachment; onClose: () => void }) => {
+  const { url } = useFileView(file.id, file.name, { mimeType: file.mimeType })
+  return <ImagePreview source={file.id} url={url} name={file.name} onClose={onClose} />
+}
 
 /** 历史或失效附件的补传状态：只在还没有 serverId 时显示 */
 const useUploadState = (file: FileAttachment) =>
@@ -35,7 +40,13 @@ export const MessageFile = ({
   onRetry: (() => void) | null
 }) => {
   const t = useTranslate()
-  const { image, url, link } = useFileView(file.id, file.name)
+  const imageRef = useRef<HTMLDivElement>(null)
+  const [loadImage, setLoadImage] = useState(() => typeof IntersectionObserver === 'undefined')
+  const { image, url, link, isThumbnail } = useFileView(file.id, file.name, {
+    loadImage,
+    thumbnail: true,
+    mimeType: file.mimeType,
+  })
   const [previewing, setPreviewing] = useState(false)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const upload = useUploadState(file)
@@ -45,6 +56,28 @@ export const MessageFile = ({
   const errorText = failed ? t(upload.error.key, upload.error.params) : undefined
 
   const retry = retryable ? onRetry : null
+  const closePreview = () => setPreviewing(false)
+  useEffect(() => {
+    const placeholder = imageRef.current
+    if (!placeholder) {
+      return undefined
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect()
+          setLoadImage(true)
+        }
+      },
+      { rootMargin: '240px 0px' }
+    )
+    observer.observe(placeholder)
+    return () => observer.disconnect()
+  }, [image, loadImage])
+
+  if (image && !loadImage) {
+    return <div ref={imageRef} className={styles.image} />
+  }
 
   if (image && url !== null) {
     const preview = url ? (
@@ -53,7 +86,7 @@ export const MessageFile = ({
           <IconPhotoErrorFill20 />
         </span>
       ) : (
-        <img src={url} alt={file.name} onError={() => setFailedUrl(url)} />
+        <img src={url} alt={file.name} decoding="async" onError={() => setFailedUrl(url)} />
       )
     ) : null
 
@@ -125,9 +158,12 @@ export const MessageFile = ({
         >
           {preview}
         </button>
-        {previewing ? (
-          <ImagePreview url={url} name={file.name} onClose={() => setPreviewing(false)} />
-        ) : null}
+        {previewing &&
+          (isThumbnail ? (
+            <OriginalImagePreview file={file} onClose={closePreview} />
+          ) : (
+            <ImagePreview source={file.id} url={url} name={file.name} onClose={closePreview} />
+          ))}
       </>
     ) : (
       // 原件还没加载出来（极短暂）

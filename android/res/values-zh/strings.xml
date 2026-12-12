@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_unavailable">无法打开相机</string>
+    <string name="camera_capture_failed">无法读取拍摄的照片，请重试</string>
+    <string name="file_picker_unavailable">无法打开文件选择器</string>
+    <string name="browser_unavailable">无法打开外部浏览器</string>
+</resources>

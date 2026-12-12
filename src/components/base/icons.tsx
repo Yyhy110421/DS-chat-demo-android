@@ -233,6 +233,31 @@ export const IconPanelLeftOutline16 = () => (
   </svg>
 )
 
+export const IconCameraOutline16 = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path
+      d="M2 5.5a1 1 0 0 1 1-1h2l1-1.6h4l1 1.6h2a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5.5Z"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinejoin="round"
+    />
+    <circle cx="8" cy="8.5" r="2" stroke="currentColor" strokeWidth="1.2" />
+  </svg>
+)
+
+export const IconImageOutline16 = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <rect x="2.1" y="2.1" width="11.8" height="11.8" rx="2" stroke="currentColor" strokeWidth="1.2" />
+    <path
+      d="m2.5 11 3.2-3.1 3.6 3.4 1.6-1.5 2.7 2.4"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinejoin="round"
+    />
+    <circle cx="10.6" cy="5.6" r="1" fill="currentColor" />
+  </svg>
+)
+
 export const IconPaperclipOutline16 = () => (
   <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path

@@ -1,3 +1,4 @@
+import { useNativeBack } from '../../app/nativeBack.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranslationMessage } from '../../i18n/index.js'
 import { transcribe } from '../../services/api/speech.js'
@@ -5,7 +6,7 @@ import { startRecording, type Recording } from '../../services/speech/recorder.j
 import { useSettings } from '../../services/settings.js'
 import { showToast } from '../base/toastState.js'
 
-export type VoiceInputStatus = 'idle' | 'recording' | 'transcribing'
+export type VoiceInputStatus = 'idle' | 'requesting' | 'recording' | 'transcribing'
 
 /**
  * 录音依赖 getUserMedia，只在安全上下文可用（HTTPS、localhost、file://）。
@@ -16,7 +17,9 @@ const AVAILABLE = typeof window === 'undefined' || window.isSecureContext
 const describeRecordingError = (error: unknown): TranslationMessage => {
   if (error instanceof DOMException) {
     if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
-      return { key: 'voiceInputPermissionDenied' }
+      return {
+        key: 'DSNative' in window ? 'voiceInputAndroidDenied' : 'voiceInputPermissionDenied',
+      }
     }
     if (error.name === 'NotFoundError') {
       return { key: 'voiceInputNoDevice' }
@@ -52,6 +55,7 @@ export const useVoiceInput = (onText: (text: string) => void) => {
     setStatus('idle')
   }, [cancelOperation])
 
+  useNativeBack(status !== 'idle', 30, cancel)
   const finish = useCallback(async () => {
     const recording = recordingRef.current
     if (!recording) {
@@ -68,6 +72,9 @@ export const useVoiceInput = (onText: (text: string) => void) => {
         audio = await recording.stop()
       } finally {
         recording.cancel()
+      }
+      if (operationRef.current === operation && !audio) {
+        showToast({ key: 'voiceInputEmpty' })
       }
       if (operationRef.current !== operation || !audio) {
         return
@@ -104,12 +111,16 @@ export const useVoiceInput = (onText: (text: string) => void) => {
       await finish()
       return
     }
-    if (status === 'transcribing') {
+    if (status === 'transcribing' || status === 'requesting') {
       cancel()
       return
     }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      showToast({ key: 'voiceInputNoDevice' })
+      return
+    }
     const operation = ++operationRef.current
-    setStatus('recording')
+    setStatus('requesting')
     try {
       const recording = await startRecording(() => {
         if (operationRef.current === operation) {
@@ -122,6 +133,8 @@ export const useVoiceInput = (onText: (text: string) => void) => {
         return
       }
       recordingRef.current = recording
+      setSeconds(0)
+      setStatus('recording')
     } catch (error) {
       if (operationRef.current === operation) {
         setStatus('idle')
@@ -144,6 +157,24 @@ export const useVoiceInput = (onText: (text: string) => void) => {
   }, [status])
 
   useEffect(() => cancelOperation, [cancelOperation])
+  useEffect(() => {
+    if (status !== 'requesting' && status !== 'recording') {
+      return undefined
+    }
+    const hide = () => {
+      if (document.visibilityState === 'hidden') {
+        cancel()
+      }
+    }
+    window.addEventListener('ds-app-hidden', cancel)
+    window.addEventListener('pagehide', cancel)
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      window.removeEventListener('ds-app-hidden', cancel)
+      window.removeEventListener('pagehide', cancel)
+      document.removeEventListener('visibilitychange', hide)
+    }
+  }, [status, cancel])
 
   /** 当前录音的频谱分析节点，未录音时为 null */
   const getAnalyser = useCallback(() => recordingRef.current?.analyser ?? null, [])

@@ -15,6 +15,7 @@ import {
   clearHistory,
   exportHistory,
   importHistory,
+  inspectHistoryImport,
 } from '../../services/chat/backup.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { useChatStore } from '../../services/chat/store.js'
@@ -34,21 +35,27 @@ import { Modal } from '../base/Modal.js'
 import { Select } from '../base/Select.js'
 import { showToast } from '../base/toastState.js'
 import { ApiKeyConfirm, ApiKeyField, useApiKeyEditor } from './ApiKeyField.js'
-import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
+import {
+  closeSettings,
+  hasNativeSettings,
+  selectSettingsSection,
+  useSettingsDialog,
+  type SettingsSection,
+} from './settingsDialogState.js'
+import { SettingsAbout, SettingsHome, SettingsScreen } from './SettingsScreen.js'
 import styles from './Settings.module.css'
 import { saveBlob } from '../../utils/saveBlob.js'
 
-/**
- * 设置弹窗：分「通用设置」（主题、语言、朗读音色、位置）与「数据管理」（API Key、导入、导出、删除）。
- * 桌面端为居中弹窗、左侧导航；移动端为底部弹层、导航横排在内容上方
- */
 export const SettingsDialog = () => {
   const open = useSettingsDialog((state) => state.open)
   const historyImport = useHistoryImport()
-  return open ? <SettingsContent historyImport={historyImport} /> : null
+  const historyExport = useHistoryExport()
+  return open ? (
+    <SettingsContent historyImport={historyImport} historyExport={historyExport} />
+  ) : null
 }
 
-const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode }[] = [
+const webSections: { value: 'general' | 'data'; label: TranslationKey; icon: ReactNode }[] = [
   {
     value: 'general',
     label: 'settingDialogAsideGeneralOptionLabel',
@@ -59,80 +66,133 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
 
 const SettingsContent = ({
   historyImport,
+  historyExport,
 }: {
   historyImport: ReturnType<typeof useHistoryImport>
+  historyExport: ReturnType<typeof useHistoryExport>
 }) => {
   const t = useTranslate()
   const isMobile = useIsMobile()
-  // 打开时按调用方指定的分组选中，之后在弹窗内切换
-  const [section, setSection] = useState(() => useSettingsDialog.getState().section)
+  const section = useSettingsDialog((state) => state.section)
   // 切换分组不丢失正在输入的 API Key
   const apiKeyEditor = useApiKeyEditor()
   const historyDelete = useHistoryDelete()
   const replacingHistory = useChatStore((state) => state.importingHistory)
-  const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
+  const historyBusy =
+    historyImport.busy || historyExport.busy || historyDelete.busy || replacingHistory
+  const webSection = section === 'data' || section === 'apiKey' ? 'data' : 'general'
+  const historySettings = (
+    <>
+      <ImportHistory historyImport={historyImport} disabled={historyBusy} />
+      <ExportHistory historyExport={historyExport} disabled={historyBusy} />
+      <SettingCell
+        label={t('deleteAllSessions')}
+        status={null}
+        action={
+          <Button
+            variant="dangerOutlined"
+            size="m"
+            className={styles.cellButton}
+            disabled={historyBusy}
+            onClick={historyDelete.open}
+          >
+            {t('delete')}
+          </Button>
+        }
+      />
+    </>
+  )
+
+  const close = () => {
+    if (historyDelete.busy) {
+      return
+    }
+    historyImport.dismiss()
+    historyExport.dismiss()
+    closeSettings()
+  }
+  const back = () => {
+    if (historyBusy) {
+      return
+    }
+    if (section === 'home') {
+      close()
+    } else {
+      selectSettingsSection('home')
+    }
+  }
+  const screenContent: Record<SettingsSection, ReactNode> = {
+    home: <SettingsHome />,
+    general: (
+      <>
+        <ThemeSetting />
+        <LocaleSetting />
+        <LocationSetting />
+      </>
+    ),
+    voice: <TtsVoiceSetting />,
+    apiKey: (
+      <>
+        <ApiKeyField editor={apiKeyEditor} />
+        {isMobile ? <ApiKeyConfirm editor={apiKeyEditor} /> : null}
+      </>
+    ),
+    data: historySettings,
+    about: <SettingsAbout />,
+  }
+
   return (
     <>
-      <Modal
-        title={t('settings')}
-        closable
-        className={styles.dialog}
-        mainClassName={styles.dialogMain}
-        onClose={() => {
-          if (!historyDelete.busy) {
-            historyImport.dismiss()
-            closeSettings()
-          }
-        }}
-      >
-        <div role="tablist" className={styles.navigation}>
-          {sections.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              role="tab"
-              aria-selected={section === item.value}
-              className={clsx(styles.navItem, section === item.value && styles.navItemActive)}
-              onClick={() => setSection(item.value)}
-            >
-              {item.icon}
-              {t(item.label)}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" className={styles.content}>
-          {section === 'general' ? (
-            <>
-              <ThemeSetting />
-              <LocaleSetting />
-              <TtsVoiceSetting />
-              <LocationSetting />
-            </>
-          ) : (
-            <>
-              <ApiKeyField editor={apiKeyEditor} />
-              <ImportHistory historyImport={historyImport} disabled={historyBusy} />
-              <ExportHistory disabled={historyBusy} />
-              <SettingCell
-                label={t('deleteAllSessions')}
-                status={null}
-                action={
-                  <Button
-                    variant="dangerOutlined"
-                    size="m"
-                    className={styles.cellButton}
-                    disabled={historyBusy}
-                    onClick={historyDelete.open}
-                  >
-                    {t('delete')}
-                  </Button>
-                }
-              />
-              {isMobile ? <ApiKeyConfirm editor={apiKeyEditor} /> : null}
-            </>
-          )}
-        </div>
-      </Modal>
+      {hasNativeSettings() ? (
+        <SettingsScreen
+          section={section}
+          onBack={back}
+          backDisabled={historyBusy}
+          confirming={Boolean(historyImport.file || historyDelete.opened)}
+        >
+          {screenContent[section]}
+        </SettingsScreen>
+      ) : (
+        <Modal
+          title={t('settings')}
+          closable
+          className={styles.dialog}
+          mainClassName={styles.dialogMain}
+          onClose={close}
+        >
+          <div role="tablist" className={styles.navigation}>
+            {webSections.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                role="tab"
+                aria-selected={webSection === item.value}
+                className={clsx(styles.navItem, webSection === item.value && styles.navItemActive)}
+                onClick={() => selectSettingsSection(item.value)}
+              >
+                {item.icon}
+                {t(item.label)}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" className={styles.content}>
+            {webSection === 'general' ? (
+              <>
+                <ThemeSetting />
+                <LocaleSetting />
+                <TtsVoiceSetting />
+                <LocationSetting />
+              </>
+            ) : (
+              <>
+                <ApiKeyField editor={apiKeyEditor} />
+                {historySettings}
+                {isMobile ? <ApiKeyConfirm editor={apiKeyEditor} /> : null}
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
       {historyImport.file ? <ImportConfirm historyImport={historyImport} /> : null}
       {historyDelete.opened ? <DeleteAllConfirm historyDelete={historyDelete} /> : null}
     </>
@@ -345,6 +405,11 @@ const ImportConfirm = ({
       }
     >
       <div className={styles.importConfirmText}>{t('historyImportConfirmDescription')}</div>
+      {historyImport.recovered > 0 ? (
+        <p className={styles.importConfirmText}>
+          {t('historyImportRecoverSummaries', { count: historyImport.recovered })}
+        </p>
+      ) : null}
     </Modal>
   )
 }
@@ -443,28 +508,62 @@ const SettingCell = ({
   )
 }
 
-/** 选文件后先提示覆盖；确认后才检查文件并执行导入，任何错误都提示导入失败。 */
+/** 先预检原始消息树，确认后才在暂存区写入历史。 */
 const useHistoryImport = () => {
-  const [file, setFile] = useState<File | null>(null)
+  const [selection, setSelection] = useState<{ file: File; recovered: number } | null>(null)
   const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
+  const [checking, setChecking] = useState(false)
   const [status, setStatus] = useState<Status>(null)
   const importing = useRef(false)
+  const inspection = useRef<AbortController | null>(null)
+  const failureStatus = (error: unknown): Status => ({
+    key: error instanceof BackupError ? error.key : 'historyImportFailed',
+    error: true,
+  })
+
+  const select = async (file: File) => {
+    if (importing.current) {
+      return
+    }
+    inspection.current?.abort()
+    const controller = new AbortController()
+    inspection.current = controller
+    setChecking(true)
+    setSelection(null)
+    setStatus({ key: 'historyImportChecking' })
+    try {
+      const recovered = await inspectHistoryImport(file, controller.signal)
+      if (!controller.signal.aborted) {
+        setSelection({ file, recovered })
+        setStatus(null)
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setStatus(failureStatus(error))
+      }
+    } finally {
+      if (inspection.current === controller) {
+        inspection.current = null
+        setChecking(false)
+      }
+    }
+  }
 
   const confirm = async () => {
-    if (!file || importing.current) {
+    if (!selection || importing.current) {
       return
     }
     importing.current = true
-    setFile(null)
+    setSelection(null)
     setProgress({ processed: 0 })
     setStatus(null)
     try {
-      const count = await importHistory(file, (processed, total) =>
+      const count = await importHistory(selection.file, (processed, total) =>
         setProgress({ processed, total })
       )
       setStatus({ key: count === 1 ? 'historyImportedOne' : 'historyImported', params: { count } })
-    } catch {
-      setStatus({ key: 'historyImportFailed', error: true })
+    } catch (error) {
+      setStatus(failureStatus(error))
     } finally {
       importing.current = false
       setProgress(null)
@@ -472,14 +571,18 @@ const useHistoryImport = () => {
   }
 
   return {
-    file,
-    busy: progress !== null,
+    file: selection?.file,
+    recovered: selection?.recovered ?? 0,
+    busy: checking || progress !== null,
     progress,
     status,
-    select: setFile,
-    cancel: () => setFile(null),
+    select,
+    cancel: () => setSelection(null),
     dismiss: () => {
-      setFile(null)
+      inspection.current?.abort()
+      inspection.current = null
+      setChecking(false)
+      setSelection(null)
       setStatus(null)
     },
     confirm,
@@ -500,7 +603,7 @@ const ImportHistory = ({
 
   return (
     <SettingCell
-      className={progress ? styles.importing : undefined}
+      className={historyImport.busy ? styles.importing : undefined}
       label={t('historyImport')}
       description={t('historyImportDescription')}
       status={historyImport.status}
@@ -515,7 +618,7 @@ const ImportHistory = ({
             disabled={disabled}
             onClick={() => inputRef.current?.click()}
           >
-            {progress ? (
+            {historyImport.busy ? (
               <IconLoadingOutline16 />
             ) : (
               <>
@@ -533,7 +636,7 @@ const ImportHistory = ({
               const file = event.target.files?.[0]
               event.target.value = ''
               if (file) {
-                historyImport.select(file)
+                void historyImport.select(file)
               }
             }}
           />
@@ -564,28 +667,54 @@ const ImportHistory = ({
   )
 }
 
-/** 将全部会话及图片导出为 ZIP 文件并下载 */
-const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+const useHistoryExport = () => {
   const t = useTranslate()
-  const empty = useChatStore((state) => state.sessions.length === 0)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<Status>(null)
   const [saved, setSaved] = useState('')
 
   const onExport = async () => {
+    if (busy) {
+      return
+    }
     setBusy(true)
     setStatus(null)
     setSaved('')
     try {
       const { name, blob } = await exportHistory()
       const method = await saveBlob(blob, name)
-      setSaved(t('historyExportSaved', { name, method }))
+      if (method !== 'cancelled') {
+        setSaved(
+          method === 'native'
+            ? t('downloadSaved', { name })
+            : t('historyExportSaved', { name, method })
+        )
+      }
     } catch (error) {
       setStatus(errorStatus('historyExportFailed', error))
     } finally {
       setBusy(false)
     }
   }
+
+  const dismiss = () => {
+    setStatus(null)
+    setSaved('')
+  }
+
+  return { busy, status, saved, onExport, dismiss }
+}
+
+/** 将全部会话及图片导出为 ZIP 文件并下载 */
+const ExportHistory = ({
+  disabled,
+  historyExport: { busy, status, saved, onExport },
+}: {
+  disabled: boolean
+  historyExport: ReturnType<typeof useHistoryExport>
+}) => {
+  const t = useTranslate()
+  const empty = useChatStore((state) => state.sessions.length === 0)
 
   return (
     <SettingCell

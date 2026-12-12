@@ -29,11 +29,13 @@ export const VoiceButton = ({
 
   const label = disabled
     ? t('voiceInputRequiresHttps')
-    : recording
-      ? t('voiceInputStop')
-      : status === 'transcribing'
-        ? t('voiceInputCancel')
-        : t('voiceInput')
+    : status === 'requesting'
+      ? t('voiceInputPending')
+      : recording
+        ? t('voiceInputStop')
+        : status === 'transcribing'
+          ? t('voiceInputCancel')
+          : t('voiceInput')
 
   return (
     <>
@@ -66,7 +68,7 @@ export const VoiceButton = ({
                 <IconMicFill16 />
               </span>
             </span>
-          ) : status === 'transcribing' ? (
+          ) : status === 'transcribing' || status === 'requesting' ? (
             <span className={styles.loading} />
           ) : (
             <IconMicOutline16 />

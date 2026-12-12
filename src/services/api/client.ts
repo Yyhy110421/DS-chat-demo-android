@@ -1,3 +1,4 @@
+import { throwIfAborted } from '../../utils/abort.js'
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { resizeUploadImage } from '../../utils/resizeUploadImage.js'
 import { readMessageEvent } from './parseEvent.js'
@@ -35,7 +36,8 @@ export class ApiError extends Error {
   constructor(
     readonly kind: ApiErrorKind,
     message: string | TranslationMessage,
-    readonly status?: number
+    readonly status?: number,
+    readonly requestId?: string
   ) {
     super(typeof message === 'string' ? message : translate(message.key, message.params))
     this.name = 'ApiError'
@@ -64,7 +66,12 @@ const readErrorResponse = async (
   } catch {
     // 非 JSON 响应体直接展示原文
   }
-  return new ApiError(kind, message, response.status)
+  return new ApiError(
+    kind,
+    message,
+    response.status,
+    response.headers.get('x-ds-request-id') ?? undefined
+  )
 }
 
 export const request = async (url: string, init: RequestInit): Promise<Response> => {
@@ -142,7 +149,7 @@ const hasFile = (body: CreateMessageRequest) =>
  * POST /anthropic/v1/messages（stream: true），逐个产出流式事件，收到 message_stop 时结束。
  * ping、保活注释与无法解析的内容不产出；中止请求时抛出 signal 的 AbortError。
  */
-export async function* streamMessage(
+async function* readMessageStream(
   apiKey: string,
   body: CreateMessageRequest,
   signal: AbortSignal
@@ -158,6 +165,7 @@ export async function* streamMessage(
     signal,
   })
   const contentType = response.headers.get('Content-Type') ?? ''
+  const requestId = response.headers.get('x-ds-request-id') ?? undefined
   if (!response.body || !contentType.includes('text/event-stream')) {
     throw await readErrorResponse(response, 'protocol', '')
   }
@@ -171,10 +179,10 @@ export async function* streamMessage(
       }
     }
     if (isErrorBody(payload)) {
-      throw new ApiError('stream', payload.error.message)
+      throw new ApiError('stream', payload.error.message, undefined, requestId)
     }
     if (eventName === 'error') {
-      throw new ApiError('stream', data)
+      throw new ApiError('stream', data, undefined, requestId)
     }
     const event = readMessageEvent(payload)
     if (!event) {
@@ -185,6 +193,39 @@ export async function* streamMessage(
       return
     }
   }
-  // 服务端没有提供错误内容时保持为空，不推测断流原因。
-  throw new ApiError('interrupted', '')
+  throw new ApiError('interrupted', { key: 'replyInterrupted' }, undefined, requestId)
+}
+
+/** 无首帧或后续事件时释放会话。活动流不限总时长，不自动重发聊天请求。 */
+export async function* streamMessage(
+  apiKey: string,
+  body: CreateMessageRequest,
+  signal: AbortSignal
+): AsyncGenerator<MessageStreamEvent> {
+  throwIfAborted(signal)
+  const connection = new AbortController()
+  const cancel = () => connection.abort()
+  const watch = () => setTimeout(cancel, 120_000)
+  let timer = watch()
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    for await (const event of readMessageStream(apiKey, body, connection.signal)) {
+      throwIfAborted(signal)
+      clearTimeout(timer)
+      timer = watch()
+      yield event
+    }
+  } catch (error) {
+    throwIfAborted(signal)
+    if (connection.signal.aborted) {
+      throw new ApiError('interrupted', { key: 'replyTimeout' })
+    }
+    if (error instanceof TypeError) {
+      throw new ApiError('interrupted', { key: 'replyInterrupted' })
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', cancel)
+  }
 }
