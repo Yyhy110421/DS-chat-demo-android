@@ -4,26 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="DS Chat Android v2.0 支持长对话断点续压、图片换图分支、历史搜索和语音输入。使用你自己的 DeepSeek API Key。">
+  <meta name="description" content="chat-DS Android v2.0.1 支持长对话断点续压、图片换图分支、历史搜索和语音输入。使用你自己的 DeepSeek API Key。">
   <meta name="theme-color" content="#062360">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="DS Chat for Android · 聊得再远，也能接着聊">
-  <meta property="og:description" content="Android v2.0。长对话按需压缩，原始记录随时可查。">
-  <meta property="og:image" content="https://yyhy110421.github.io/DS-chat-demo-android/assets/share.jpg">
-  <meta property="og:image:alt" content="DS Chat 的雪山日出拍摄对话">
-  <meta property="og:image:width" content="1280">
-  <meta property="og:image:height" content="640">
+  <meta property="og:title" content="chat-DS for Android · 聊得再远，也能接着聊">
+  <meta property="og:description" content="Android v2.0.1。长对话按需压缩，原始记录随时可查。">
+  <meta property="og:image" content="https://yyhy110421.github.io/DS-chat-demo-android/assets/cover-zh.jpg?v=2.0.1">
+  <meta property="og:image:alt" content="chat-DS 的雪山日出拍摄对话">
+  <meta property="og:image:width" content="1600">
+  <meta property="og:image:height" content="756">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='30' fill='%23395ef8'/%3E%3Cpath fill='white' fill-rule='evenodd' d='M28 30h52a8 8 0 0 1 8 8v30a8 8 0 0 1-8 8H56L42 88V76H28a8 8 0 0 1-8-8V38a8 8 0 0 1 8-8ZM40 50h28v5H40zM40 60h18v5H40z'/%3E%3C/svg%3E">
-  <title>DS Chat for Android · 聊得再远，也能接着聊</title>
+  <title>chat-DS for Android · 聊得再远，也能接着聊</title>
   <link rel="stylesheet" href="style.css">
-  <script defer src="intro.js"></script>
+  <script defer src="intro.js?v=2.0.1"></script>
 </head>
 <body>
   <a class="skip" href="#features">跳到功能介绍</a>
   <header class="hero" id="top">
     <div class="topbar wrap">
-      <a class="brand" href="#top" aria-label="DS Chat 首页"><span class="mark"><svg aria-hidden="true" viewBox="0 0 108 108"><path fill="currentColor" fill-rule="evenodd" d="M28 30h52a8 8 0 0 1 8 8v30a8 8 0 0 1-8 8H56L42 88V76H28a8 8 0 0 1-8-8V38a8 8 0 0 1 8-8ZM40 50h28v5H40zM40 60h18v5H40z"/></svg></span><b>DS Chat</b></a>
+      <a class="brand" href="#top" aria-label="chat-DS 首页"><span class="mark"><svg aria-hidden="true" viewBox="0 0 108 108"><path fill="currentColor" fill-rule="evenodd" d="M28 30h52a8 8 0 0 1 8 8v30a8 8 0 0 1-8 8H56L42 88V76H28a8 8 0 0 1-8-8V38a8 8 0 0 1 8-8ZM40 50h28v5H40zM40 60h18v5H40z"/></svg></span><b>chat-DS</b></a>
       <nav aria-label="产品导航">
         <a href="#features">功能体验</a>
         <a href="#install">下载与升级</a>
@@ -36,7 +36,7 @@
     </div>
     <div class="hero-main wrap">
       <div class="hero-copy">
-        <div class="eyebrow"><svg class="icon i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="currentColor" stroke="none"><path fill-rule="evenodd" d="M1 18a11 11 0 0 1 22 0H1Zm5-5a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/></g><path d="m5 4 3 5m11-5-3 5" stroke-width="1.3"/></svg><span>DS Chat for Android</span><em>v2.0</em></div>
+        <div class="eyebrow"><svg class="icon i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="currentColor" stroke="none"><path fill-rule="evenodd" d="M1 18a11 11 0 0 1 22 0H1Zm5-5a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/></g><path d="m5 4 3 5m11-5-3 5" stroke-width="1.3"/></svg><span>chat-DS for Android</span><em>v2.0.1</em></div>
         <h1>聊得再远，<br>也能接着聊。</h1>
         <p>为 Android 打造的 DeepSeek 第三方客户端。<br>长对话按需压缩，原始记录随时可查。</p>
         <div class="actions">
@@ -45,7 +45,7 @@
         </div>
         <div class="compat">Android 7.0+ <i></i> 1.98 MB <i></i> 需自备 API Key</div>
       </div>
-      <div class="hero-device"><span class="handset"><span class="edge"></span><span class="display"><span class="status" aria-hidden="true"><b>09:41</b><i></i><svg viewBox="0 0 58 14" fill="currentColor"><path d="M0 12V9h2v3zm4 0V7h2v5zm4 0V5h2v7zm4 0V2h2v10zM18 5a11 11 0 0 1 15 0l-7.5 8z"/><rect x="37" y="2" width="18" height="10" rx="2.6" fill="none" stroke="currentColor"/><rect x="38.7" y="3.7" width="14.6" height="6.6" rx=".9"/><rect x="56" y="5" width="1.5" height="4" rx=".75"/></svg></span><img src="assets/light.webp" width="780" height="1512" alt="DS Chat 对话示例，使用长焦镜头拍摄雪山日出"><span class="gesture"></span></span></span></div>
+      <div class="hero-device"><span class="handset"><span class="edge"></span><span class="display"><span class="status" aria-hidden="true"><b>09:41</b><i></i><svg viewBox="0 0 58 14" fill="currentColor"><path d="M0 12V9h2v3zm4 0V7h2v5zm4 0V5h2v7zm4 0V2h2v10zM18 5a11 11 0 0 1 15 0l-7.5 8z"/><rect x="37" y="2" width="18" height="10" rx="2.6" fill="none" stroke="currentColor"/><rect x="38.7" y="3.7" width="14.6" height="6.6" rx=".9"/><rect x="56" y="5" width="1.5" height="4" rx=".75"/></svg></span><img src="assets/light.webp" width="780" height="1512" alt="chat-DS 对话示例，使用长焦镜头拍摄雪山日出"><span class="gesture"></span></span></span></div>
     </div>
   </header>
   <main>
@@ -77,26 +77,26 @@
         <div class="screen-info"><button class="prev" type="button" aria-label="上一个界面"><svg class="icon i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
         <span aria-live="polite">01 / 04</span>
         <button class="next" type="button" aria-label="下一个界面"><svg class="icon i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
-        <small>v2.0 界面 · 示例数据</small>
+        <small>v2.0.1 界面 · 示例数据</small>
       </div>
     </section>
     <section id="install" aria-labelledby="get-title">
       <div class="wrap setup">
         <div class="get">
           <p class="overline">下载与升级</p>
-          <h2 id="get-title">带上 DS Chat，<br>下一站接着聊。</h2>
-          <p class="meta">Android 7.0 及以上 · v2.0 · 1.98 MB</p>
-          <a class="primary apk" href="https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk" download="deepseek-chat-demo-v2.0.apk"><svg class="icon i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> 下载 v2.0 APK</a>
+          <h2 id="get-title">带上 chat-DS，<br>下一站接着聊。</h2>
+          <p class="meta">Android 7.0 及以上 · v2.0.1 · 1.98 MB</p>
+          <a class="primary apk" href="https://github.com/Yyhy110421/DS-chat-demo-android/releases/download/v2.0.1/chat-DS-v2.0.1.apk" download="chat-DS-v2.0.1.apk"><svg class="icon i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> 下载 v2.0.1 APK</a>
           <p class="availability">适用于安卓手机。使用本仓库旧版的用户请直接覆盖安装。</p>
           <details class="verify">
             <summary>查看 APK 校验值</summary>
             <p>SHA-256</p>
-            <code>90ea0ad5b1ef44d65980af359f6fa6b800da8b4863ceda0a57e0eff74a6c2c1d</code>
+            <code>6cbcd9a8414132ea671f8b77a002257dc6761a40f3087fb79dd0a805bfe4c099</code>
             <button type="button" id="checksum"><svg class="icon i-copy" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2h1"/></svg> <span>复制校验值</span></button>
           </details>
         </div>
         <ol class="guide">
-          <li><h3>安装或升级</h3><p>下载 <b>deepseek-chat-demo-v2.0.apk</b>。已有同签名版本，直接覆盖安装即可。请保留应用数据，以免丢失聊天记录和压缩进度。</p></li>
+          <li><h3>安装或升级</h3><p>下载 <b>chat-DS-v2.0.1.apk</b>。已有同签名版本，直接覆盖安装即可。请保留应用数据，以免丢失聊天记录和压缩进度。</p></li>
           <li><h3>填入自己的 API Key</h3><p>打开「设置 → API Key」，输入并确认。模型服务按你的 API 账户计费。</p></li>
           <li><h3>开始聊天</h3><p>可以新建对话，也可以从历史记录里继续。之前压缩中断时，打开原会话，点「上下文 → 重试未完成的部分」。</p></li>
         </ol>
@@ -105,17 +105,17 @@
     <section class="faq wrap" id="faq" aria-labelledby="faq-title">
       <h2 id="faq-title">常见问题</h2>
       <div class="questions">
-        <details><summary>这是 DeepSeek 官方应用吗？<svg class="icon i-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>DS Chat 是基于 deepseek-ai/chat-demo 开发的第三方 Android 客户端，界面随 APK 打包，聊天时直接请求配置的 API 服务。</p></details>
+        <details><summary>这是 DeepSeek 官方应用吗？<svg class="icon i-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>chat-DS 是基于 deepseek-ai/chat-demo 开发的第三方 Android 客户端，界面随 APK 打包，聊天时直接请求配置的 API 服务。</p></details>
   <details><summary>压缩之后，以前的聊天还能看到吗？<svg class="icon i-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>可以。摘要只在发送时替代已经压缩的前文，原文仍在当前会话里。选择「停止本次」会保留已完成的进度，选择「清除摘要」会移除当前路径的摘要和暂存。</p></details>
   <details><summary>聊天记录和语音会发到哪里？<svg class="icon i-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>聊天记录、API Key 和设置保存在本机。发送消息、压缩对话、上传附件和使用语音服务时，对应内容会提交给配置的 API 服务。录音结束后，音频需要提交给语音识别服务才能转写。</p></details>
   <details><summary>换手机时，哪些内容可以带走？<svg class="icon i-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>在「设置 → 数据管理」导出 ZIP。它包含原始对话、分支、置顶顺序和本地可用的图片原件。请另存非图片附件，API Key、压缩进度和其他设置不会一起导出。确认导入会替换目标设备上的全部本地会话和附件。</p></details>
-  <details><summary>v2.0 的安装包如何签名？<svg class="icon i-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>APK 沿用本仓库 v1.0.0 的 Android 调试签名，以便原有用户覆盖安装。安装前可核对上方 SHA-256。语音、相机和真实模型响应仍待安卓真机验证。</p></details>
+  <details><summary>v2.0.1 的安装包如何签名？<svg class="icon i-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>APK 沿用本仓库 v1.0.0 的 Android 调试签名，以便原有用户覆盖安装。安装前可核对上方 SHA-256。语音、相机和真实模型响应仍待安卓真机验证。</p></details>
       </div>
     </section>
   </main>
   <footer><div class="wrap">
-    <a class="brand" href="#top"><span class="mark"><svg aria-hidden="true" viewBox="0 0 108 108"><path fill="currentColor" fill-rule="evenodd" d="M28 30h52a8 8 0 0 1 8 8v30a8 8 0 0 1-8 8H56L42 88V76H28a8 8 0 0 1-8-8V38a8 8 0 0 1 8-8ZM40 50h28v5H40zM40 60h18v5H40z"/></svg></span><b>DS Chat</b></a>
-    <span>Android v2.0 · MIT License</span>
+    <a class="brand" href="#top"><span class="mark"><svg aria-hidden="true" viewBox="0 0 108 108"><path fill="currentColor" fill-rule="evenodd" d="M28 30h52a8 8 0 0 1 8 8v30a8 8 0 0 1-8 8H56L42 88V76H28a8 8 0 0 1-8-8V38a8 8 0 0 1 8-8ZM40 50h28v5H40zM40 60h18v5H40z"/></svg></span><b>chat-DS</b></a>
+    <span>Android v2.0.1 · MIT License</span>
     <a href="https://github.com/Yyhy110421/DS-chat-demo-android" target="_blank" rel="noopener noreferrer">GitHub <svg class="icon i-external" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
     <a href="https://github.com/deepseek-ai/chat-demo" target="_blank" rel="noopener noreferrer">上游项目 <svg class="icon i-external" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
   </div></footer>

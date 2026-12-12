@@ -2,15 +2,15 @@
   <strong>English</strong>　·　<a href="README.zh-CN.md">简体中文</a>
 </p>
 
-[![DS Chat for Android v2.0 — Pick up where you left off.](docs/intro/assets/cover-en.jpg)](https://yyhy110421.github.io/DS-chat-demo-android/)
+[![chat-DS for Android v2.0.1 — Pick up where you left off.](docs/intro/assets/cover-en.jpg)](https://yyhy110421.github.io/DS-chat-demo-android/)
 
-<h1 align="center">DS Chat for Android</h1>
-<p align="center"><strong>Android v2.0</strong>　·　Android 7.0+　·　1.98 MB　·　Build 25</p>
+<h1 align="center">chat-DS for Android</h1>
+<p align="center"><strong>Android v2.0.1</strong>　·　Android 7.0+　·　1.98 MB　·　Build 26</p>
 <p align="center">
   An independent client based on <a href="https://github.com/deepseek-ai/chat-demo">deepseek-ai/chat-demo</a>. Bring your own DeepSeek API key.
 </p>
 <p align="center">
-  <strong><a href="https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk">Download v2.0 APK</a></strong>　·　<a href="https://yyhy110421.github.io/DS-chat-demo-android/">Product site</a>　·　<a href="releases/v2.0.md">Release notes (中文)</a>　·　<a href="#start">Install</a>　·　<a href="#build">Build</a>
+  <strong><a href="https://github.com/Yyhy110421/DS-chat-demo-android/releases/download/v2.0.1/chat-DS-v2.0.1.apk">Download v2.0.1 APK</a></strong>　·　<a href="https://yyhy110421.github.io/DS-chat-demo-android/">Product site</a>　·　<a href="releases/v2.0.1.md">Release notes (中文)</a>　·　<a href="#start">Install</a>　·　<a href="#build">Build</a>
 </p>
 
 ## Same spot tomorrow. How do I catch the glow?
@@ -19,9 +19,11 @@ Yesterday you picked a vantage point. Today you checked the forecast. On the way
 
 Open the original chat and ask. Once a conversation gets long, choose which earlier turns to summarize and keep recent messages in full. You can still scroll back to the original advice.
 
-![Four screens from v2.0 with sample data, showing a chat, attachments, history and voice settings.](docs/intro/assets/walkthrough-en.jpg)
+| Summarize | Attach | Search | Settings |
+| :---: | :---: | :---: | :---: |
+| ![Summarize](docs/intro/assets/compress.webp) | ![Attach](docs/intro/assets/attach.webp) | ![Search](docs/intro/assets/history.webp) | ![Settings](docs/intro/assets/settings.webp) |
 
-| When you want to… | In DS Chat |
+| When you want to… | In chat-DS |
 | --- | --- |
 | Resume a long conversation | Choose how far back the summary should cover. After an interruption, retry only the unfinished sections. |
 | Compare two photos | Replace a photo in a sent prompt. Switch branches to compare replies and revisit the original image. |
@@ -32,9 +34,9 @@ Open the original chat and ask. Once a conversation gets long, choose which earl
 
 <a id="start"></a>
 
-## Install v2.0
+## Install v2.0.1
 
-1. [Download deepseek-chat-demo-v2.0.apk](https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk) for Android 7.0 or later. This build uses the Android debug signature from v1.0.0 in this repository. Check the [SHA-256 digest](releases/v2.0.md) before installation.
+1. [Download chat-DS-v2.0.1.apk](https://github.com/Yyhy110421/DS-chat-demo-android/releases/download/v2.0.1/chat-DS-v2.0.1.apk) for Android 7.0 or later. This build uses the Android debug signature from v1.0.0 in this repository. Check the [SHA-256 digest](releases/v2.0.1.md) before installation.
 2. **Install over the previous build** if it has the same signature. Uninstalling, clearing app data or reimporting history may discard compression progress.
 3. Enter your own key in **Settings → API Key**. API usage is billed to your account.
 
@@ -58,7 +60,7 @@ Open the original chat and ask. Once a conversation gets long, choose which earl
 
 The app bundles its interface in an Android WebView. Your API key and preferences are kept in localStorage. IndexedDB holds conversations and original attachments. Data is isolated by browser profile and site origin. Sending messages, summarizing chats, uploading attachments or using speech features sends the relevant content to your configured API service.
 
-History ZIPs contain conversations, branches, pin order and locally available original images. Back up other attachments separately. Exports exclude your key, settings and compression progress. **After confirmation and validation, importing replaces all local chats and attachments.** See the [archive format (Chinese)](src/services/chat/history/README.md).
+History ZIPs contain conversations, branches, pin order and locally available original images. New backup names start with `chat-DS-`. You can import previous ZIPs without renaming them. Back up other attachments separately. Exports exclude your key, settings and compression progress. **After confirmation and validation, importing replaces all local chats and attachments.** See the [archive format (Chinese)](src/services/chat/history/README.md).
 
 **Settings → Data → Delete all chats** clears all local chats, original attachments and unsent drafts after confirmation. It stops ongoing replies and returns you to a new chat. It preserves your key and settings. Previously uploaded files remain on the API service.
 

@@ -85,7 +85,11 @@ export const SettingsHome = () => {
 const readVersionName = () => {
   const { DSNative } = window as Window & { DSNative?: { getVersionName?: () => string } }
   try {
-    return DSNative?.getVersionName?.() || ''
+    return (
+      DSNative?.getVersionName?.() ||
+      document.querySelector<HTMLMetaElement>('meta[name="application-version"]')?.content ||
+      ''
+    )
   } catch {
     return ''
   }
@@ -97,7 +101,9 @@ export const SettingsAbout = () => {
 
   return (
     <dl className={styles.version}>
-      <dt>{t('settingsAppVersion')}</dt>
+      <dt>
+        {t('appName')} · {t('settingsAppVersion')}
+      </dt>
       <dd>{version || t('settingsVersionUnavailable')}</dd>
     </dl>
   )

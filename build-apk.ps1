@@ -17,7 +17,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $dist 'index.html') -PathType Leaf))
 }
 
 $stagingParent = (Get-Item -LiteralPath $StagingRoot -ErrorAction Stop).FullName
-$stage = Join-Path $stagingParent ('chat-demo-apk-' + [guid]::NewGuid().ToString('N'))
+$stage = Join-Path $stagingParent ('chat-DS-apk-' + [guid]::NewGuid().ToString('N'))
 if ($stage -match '[^\x00-\x7F]') {
     throw 'Choose an ASCII staging path with -StagingRoot for aapt2 on Windows.'
 }
@@ -113,7 +113,7 @@ try {
     if (-not $version -or $version.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
         throw 'The Android manifest must specify a file-safe versionName.'
     }
-    $apk = Join-Path $PSScriptRoot "deepseek-chat-demo-v$version.apk"
+    $apk = Join-Path $PSScriptRoot "chat-DS-v$version.apk"
     Copy-Item -LiteralPath $signed -Destination $apk -Force
     Get-Item -LiteralPath $apk | Select-Object FullName, Length
 } finally {

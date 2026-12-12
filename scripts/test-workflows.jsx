@@ -1,3 +1,5 @@
+import { en } from '../src/i18n/en.ts'
+import { zh } from '../src/i18n/zh.ts'
 import { toSessionFile } from '../src/services/chat/history/toArchive.ts'
 import { toLocalSession } from '../src/services/chat/history/toLocal.ts'
 import { restoreOriginalMessages } from '../src/services/chat/branches.ts'
@@ -106,10 +108,12 @@ async function search(term) {
 }
 async function archive() {
   const { blob, name } = await exportHistory()
+  if (!name.startsWith('chat-DS-') || !name.endsWith('.zip')) throw Error('archive filename')
   return new File([blob], name, { type: 'application/zip' })
 }
 async function history() {
   log.textContent += ' boot'
+  check(en.appName === 'chat-DS' && zh.appName === 'chat-DS', 'brand-locales')
   await chat.initChat()
   log.textContent += ' ready'
   if (state().sessions.length || useSettings.getState().apiKey)

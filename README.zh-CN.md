@@ -2,26 +2,28 @@
   <a href="README.md">English</a>　·　<strong>简体中文</strong>
 </p>
 
-[![DS Chat for Android v2.0　聊得再远，也能接着聊。](docs/intro/assets/cover-zh.jpg)](https://yyhy110421.github.io/DS-chat-demo-android/)
+[![chat-DS for Android v2.0.1　聊得再远，也能接着聊。](docs/intro/assets/cover-zh.jpg)](https://yyhy110421.github.io/DS-chat-demo-android/)
 
-<h1 align="center">DS Chat for Android</h1>
-<p align="center"><strong>Android v2.0</strong>　·　Android 7.0+　·　1.98 MB　·　版本码 25</p>
+<h1 align="center">chat-DS for Android</h1>
+<p align="center"><strong>Android v2.0.1</strong>　·　Android 7.0+　·　1.98 MB　·　版本码 26</p>
 <p align="center">
   基于 <a href="https://github.com/deepseek-ai/chat-demo">deepseek-ai/chat-demo</a> 的第三方客户端，使用你自己的 DeepSeek API Key。
 </p>
 <p align="center">
-  <strong><a href="https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk">下载 v2.0 APK</a></strong>　·　<a href="https://yyhy110421.github.io/DS-chat-demo-android/">产品官网</a>　·　<a href="releases/v2.0.md">更新与校验</a>　·　<a href="#start">安装指南</a>　·　<a href="#build">本地构建</a>
+  <strong><a href="https://github.com/Yyhy110421/DS-chat-demo-android/releases/download/v2.0.1/chat-DS-v2.0.1.apk">下载 v2.0.1 APK</a></strong>　·　<a href="https://yyhy110421.github.io/DS-chat-demo-android/">产品官网</a>　·　<a href="releases/v2.0.1.md">更新与校验</a>　·　<a href="#start">安装指南</a>　·　<a href="#build">本地构建</a>
 </p>
 
 ## 昨天选的机位，今天接着聊
 
 计划一次雪山拍摄，可能要几天。第一天挑机位，第二天查天气，临出发时，你只想问一句「还是昨天的机位，怎么拍金山？」
 
-在 DS Chat 里，打开原来的对话就可以继续。对话很长时，可以把前面几轮整理成摘要，保留最近的消息。想核对昨天的建议，往上翻就能读到原文。
+在 chat-DS 里，打开原来的对话就可以继续。对话很长时，可以把前面几轮整理成摘要，保留最近的消息。想核对昨天的建议，往上翻就能读到原文。
 
-![v2.0 实际界面，依次为上下文压缩、附件选择、历史记录和设置。使用示例数据。](docs/intro/assets/walkthrough.jpg)
+| 压缩前文 | 选择附件 | 搜索历史 | 语音设置 |
+| :---: | :---: | :---: | :---: |
+| ![压缩前文](docs/intro/assets/compress.webp) | ![选择附件](docs/intro/assets/attach.webp) | ![搜索历史](docs/intro/assets/history.webp) | ![语音设置](docs/intro/assets/settings.webp) |
 
-| 想做什么 | 在 DS Chat 里 |
+| 想做什么 | 在 chat-DS 里 |
 | --- | --- |
 | 接着上次的进度 | 点「上下文」选择压缩截止轮次。中途中断，可以只重试未完成的部分。 |
 | 对比两张照片 | 编辑已发送的问题并换图。切换分支就能比较两次回答，原图和原回答仍然保留。 |
@@ -32,9 +34,9 @@
 
 <a id="start"></a>
 
-## 安装 v2.0
+## 安装 v2.0.1
 
-1. [下载 deepseek-chat-demo-v2.0.apk](https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk)。支持 Android 7.0 及以上。安装包沿用本仓库 v1.0.0 的 Android 调试签名，安装前可核对 [SHA-256](releases/v2.0.md)。
+1. [下载 chat-DS-v2.0.1.apk](https://github.com/Yyhy110421/DS-chat-demo-android/releases/download/v2.0.1/chat-DS-v2.0.1.apk)。支持 Android 7.0 及以上。安装包沿用本仓库 v1.0.0 的 Android 调试签名，安装前可核对 [SHA-256](releases/v2.0.1.md)。
 2. 已装本仓库同签名版本的用户请**直接覆盖安装**。卸载、清除应用数据或重新导入历史，可能丢失压缩进度。
 3. 打开「设置 → API Key」，填写自己的密钥。模型服务按你的 API 账户计费。
 
@@ -58,7 +60,7 @@
 
 应用将网页界面打包在 Android WebView 中。API Key 和设置保存在本机 localStorage，会话和附件原件保存在 IndexedDB。不同浏览器配置和站点源之间的数据独立。发送消息、压缩对话、上传附件和使用语音服务时，对应内容会提交给配置的 API 服务。
 
-「设置 → 数据管理」可导出历史 ZIP，包含会话、分支、置顶顺序和本地可用的图片原件。请另存非图片附件。API Key、压缩进度和其他设置不会一起导出。**确认且校验成功后，导入会替换全部本地会话和附件。** 详见[历史导入导出格式](src/services/chat/history/README.md)。
+「设置 → 数据管理」可导出历史 ZIP，包含会话、分支、置顶顺序和本地可用的图片原件。新版备份文件名以 `chat-DS-` 开头。旧版 ZIP 无需改名。请另存非图片附件。API Key、压缩进度和其他设置不会一起导出。**确认且校验成功后，导入会替换全部本地会话和附件。** 详见[历史导入导出格式](src/services/chat/history/README.md)。
 
 「删除所有对话」会在确认后清空本地会话、附件原件与未发送的草稿，停止正在生成的回复并回到新对话。API Key 和设置保留，已上传到 API 服务的文件不受影响。
 

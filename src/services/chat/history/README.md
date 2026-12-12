@@ -1,6 +1,6 @@
 # 历史导入导出
 
-chat-demo 使用 `export_format_version: 3` 的历史会话 ZIP，导出文件名为 `deepseek_data-日期.zip`。字段定义见 [format.ts](./format.ts)，实际校验规则见 [schema.ts](./schema.ts)。
+chat-DS 使用 `export_format_version: 3` 的历史会话 ZIP，导出文件名为 `chat-DS-日期.zip`。导入按 ZIP 内容识别，旧版导出的文件无需改名。字段定义见 [format.ts](./format.ts)，实际校验规则见 [schema.ts](./schema.ts)。
 
 置顶状态写入会话和索引的 `pinned` 字段。同为置顶的会话按索引中的先后顺序恢复。摘要、压缩暂存和诊断只保存在本机。
 

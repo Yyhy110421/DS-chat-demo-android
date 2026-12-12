@@ -1,3 +1,4 @@
+import { APP_NAME } from '../brand.js'
 import type { zh } from './zh.js'
 
 export const en = {
@@ -21,7 +22,7 @@ export const en = {
   settingsAboutSection: 'About',
   settingsAppVersion: 'Version',
   settingsVersionUnavailable: 'Version unavailable',
-  appName: 'API usage demo',
+  appName: APP_NAME,
   deleteSessionModalContentTitle: 'Delete chat?',
   deleteSessionWithFilesDescription:
     'This chat and its uploaded files will be permanently deleted and cannot be recovered. Delete this chat?',
@@ -108,7 +109,7 @@ export const en = {
   groupTitleToolOpen: 'Browsing the web',
   messageThinking: 'Thinking',
   backupInvalidJson: 'The file is not valid JSON.',
-  backupUnrecognized: 'File not recognized. Please choose a DeepSeek chat history ZIP.',
+  backupUnrecognized: `File not recognized. Choose a chat history ZIP exported by ${APP_NAME}.`,
   backupNewerVersion: 'This file uses a newer version. Please update the app before importing.',
   backupInvalidVersion: 'The file version is invalid and cannot be imported.',
   backupIncomplete: 'The file is incomplete and cannot be imported.',
@@ -143,12 +144,11 @@ export const en = {
   historyImportChecking: 'Checking conversation branches in the backup…',
   historyImportRecoverSummaries:
     'Found {count} chats affected by older summaries or consecutive questions. Import will restore the original messages and keep consecutive questions as separate versions.',
-  historyImportDescription:
-    'Importing chat history replaces all local chats and attachments. Supports ZIP files exported from DeepSeek.',
+  historyImportDescription: `Importing replaces all local chats and attachments. Choose a ${APP_NAME} ZIP or a compatible DeepSeek export.`,
   historyImportedOne: 'Imported 1 chat',
   historyImported: 'Imported {count} chats',
   historyImportFailed:
-    'File import failed. The file format may be invalid, or the ZIP file may use an older chat export format. Please export your chat history from DeepSeek again and retry the import.',
+    'Import failed. The file format may be invalid or outdated. Export your history again from the original app and retry.',
   downloadAccessDenied: 'Storage permission is required to save to Downloads.',
   downloadWriteFailed: 'Could not save. Check the available storage and try again.',
   downloadBusy: 'Another file is being saved. Try again shortly.',

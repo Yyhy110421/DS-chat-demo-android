@@ -1,3 +1,5 @@
+import { APP_NAME } from '../brand.js'
+
 export const zh = {
   welcomeMessageChat250808: '今天有什么可以帮到你？',
   contentCaveat: '内容由 AI 生成，请仔细甄别',
@@ -18,7 +20,7 @@ export const zh = {
   settingsAboutSection: '关于',
   settingsAppVersion: '版本',
   settingsVersionUnavailable: '无法读取版本',
-  appName: 'API 使用 demo',
+  appName: APP_NAME,
   deleteSessionModalContentTitle: '永久删除对话',
   deleteSessionWithFilesDescription: '删除后，该对话及其中上传的文件将不可恢复。确认删除吗？',
   cancel: '取消',
@@ -102,7 +104,7 @@ export const zh = {
   groupTitleToolOpen: '正在浏览网页',
   messageThinking: '正在思考',
   backupInvalidJson: '文件不是有效的 JSON',
-  backupUnrecognized: '无法识别该文件，请选择 DeepSeek 导出的历史对话 ZIP 文件',
+  backupUnrecognized: `无法识别该文件，请选择 ${APP_NAME} 导出的历史对话 ZIP 文件`,
   backupNewerVersion: '文件版本过新，请升级后再导入',
   backupInvalidVersion: '文件版本无效，无法导入',
   backupIncomplete: '文件内容不完整，无法导入',
@@ -136,11 +138,11 @@ export const zh = {
   historyImportChecking: '正在检查备份中的消息分支…',
   historyImportRecoverSummaries:
     '发现 {count} 个会话受旧版摘要或连续提问影响。导入时会恢复原文，并将连续提问保留为不同版本。',
-  historyImportDescription: '导入历史对话会覆盖全部本地对话和附件，支持 DeepSeek 导出的 ZIP 文件。',
+  historyImportDescription: `导入会覆盖全部本地对话和附件。支持 ${APP_NAME} 导出的 ZIP 文件和兼容的 DeepSeek 历史备份。`,
   historyImportedOne: '已导入 1 个对话',
   historyImported: '已导入 {count} 个对话',
   historyImportFailed:
-    '文件导入失败，可能是文件格式错误或使用了旧版的对话导出 ZIP 文件，请前往 DeepSeek 重新导出历史对话文件后再次导入。',
+    '导入失败。文件格式可能有误，或备份版本过旧。请从原应用重新导出历史对话后再试。',
   downloadAccessDenied: '未获准写入下载目录，请检查存储权限。',
   downloadWriteFailed: '保存失败，请检查可用空间后重试。',
   downloadBusy: '另一个文件正在保存，请稍后重试。',

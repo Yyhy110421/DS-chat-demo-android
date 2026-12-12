@@ -14,6 +14,7 @@ tmp/
 # build outputs / signing material (generated)
 deepseek-chat-demo.apk
 deepseek-chat-demo-v*.apk
+chat-DS-v*.apk
 *.keystore
 android/assets/www/
 

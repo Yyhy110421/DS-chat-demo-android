@@ -1,7 +1,7 @@
 {
-  "name": "chat-demo",
-  "version": "2.0.0",
-  "description": "基于 DeepSeek API 的静态聊天示例。",
+  "name": "chat-DS",
+  "version": "2.0.1",
+  "description": "chat-DS，基于 DeepSeek API 的第三方聊天客户端。",
   "license": "MIT",
   "private": true,
   "type": "module",

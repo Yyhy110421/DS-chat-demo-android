@@ -4,7 +4,7 @@
     dark: 'assets/dark.webp',
     compress: 'assets/compress.webp',
     attach: 'assets/attach.webp',
-    history: 'assets/history.webp',
+    history: 'assets/history.webp?v=2.0.1',
     settings: 'assets/settings.webp',
   }
   const descriptions = {
