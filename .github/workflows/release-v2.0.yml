@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   publish:
-    if: github.repository == 'Yyhy110421/DS-chat-demo-android' && github.event.before == 'c3c8739e56c579132dc966dd8331080c5c6f9dd8'
+    if: github.repository == 'Yyhy110421/DS-chat-demo-android' && github.event.before == '03f9fc06adaf9eafb980b252cd568b06b58a5cc7'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -18,16 +18,20 @@ jobs:
       APK_COMMIT: c3c8739e56c579132dc966dd8331080c5c6f9dd8
       APK: deepseek-chat-demo-v2.0.apk
     steps:
-      - name: Verify the signed package and publish the exact source revision
+      - name: Download the exact signed package and verify its SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 2 -o "$APK" "https://raw.githubusercontent.com/$GH_REPO/$APK_COMMIT/$APK"
+          printf '%s  %s\n' '90ea0ad5b1ef44d65980af359f6fa6b800da8b4863ceda0a57e0eff74a6c2c1d' "$APK" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          curl --fail --silent --show-error --retry 2 -o release.md "https://raw.githubusercontent.com/$GH_REPO/$SOURCE/releases/v2.0.md"
+          grep -Fq '90ea0ad5b1ef44d65980af359f6fa6b800da8b4863ceda0a57e0eff74a6c2c1d' release.md
+          sed -i "s|](../docs/intro/assets/|](https://raw.githubusercontent.com/$GH_REPO/$SOURCE/docs/intro/assets/|g" release.md
+      - name: Publish the signed APK and checksum for the verified source revision
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/$APK?ref=$APK_COMMIT" > "$APK"
-          printf '%s  %s\n' '90ea0ad5b1ef44d65980af359f6fa6b800da8b4863ceda0a57e0eff74a6c2c1d' "$APK" > SHA256SUMS.txt
-          sha256sum --check SHA256SUMS.txt
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/releases/v2.0.md?ref=$SOURCE" > release.md
-          grep -Fq '90ea0ad5b1ef44d65980af359f6fa6b800da8b4863ceda0a57e0eff74a6c2c1d' release.md
-          sed -i "s|](../docs/intro/assets/|](https://raw.githubusercontent.com/$GH_REPO/$SOURCE/docs/intro/assets/|g" release.md
           gh release create v2.0 "$APK" SHA256SUMS.txt --repo "$GH_REPO" --target "$SOURCE" --title 'DS Chat for Android v2.0' --notes-file release.md --latest
