@@ -1,0 +1,43 @@
+name: Publish chat-DS Android v2.0.1
+on:
+  push:
+    branches: [android-v2.0.1]
+    paths: [.github/workflows/release-v2.0.1.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Yyhy110421/DS-chat-demo-android' && github.event.before == '00d72742ed7b0e1dd1ca3ce698ef55beab125b69'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_REPO: Yyhy110421/DS-chat-demo-android
+      SOURCE: ac93be80d7e240e0cd7e1aced24a15382a9b23f8
+      APK_COMMIT: 00d72742ed7b0e1dd1ca3ce698ef55beab125b69
+      APK: chat-DS-v2.0.1.apk
+    steps:
+      - name: Fetch and verify the signed Android release
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 2 -o "$APK" "https://raw.githubusercontent.com/$GH_REPO/$APK_COMMIT/$APK"
+          printf '%s  %s\n' '6cbcd9a8414132ea671f8b77a002257dc6761a40f3087fb79dd0a805bfe4c099' "$APK" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          for version in v2.0 v2.0.1; do
+            curl --fail --silent --show-error --retry 2 -o "$version.md" "https://raw.githubusercontent.com/$GH_REPO/$SOURCE/releases/$version.md"
+            sed -i "s|](../docs/intro/assets/|](https://raw.githubusercontent.com/$GH_REPO/$SOURCE/docs/intro/assets/|g" "$version.md"
+            grep -Fq 'chat-DS' "$version.md"
+          done
+          grep -Fq '6cbcd9a8414132ea671f8b77a002257dc6761a40f3087fb79dd0a805bfe4c099' v2.0.1.md
+          grep -Fq '90ea0ad5b1ef44d65980af359f6fa6b800da8b4863ceda0a57e0eff74a6c2c1d' v2.0.md
+      - name: Publish v2.0.1 at the verified main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.0.1 "$APK" SHA256SUMS.txt --repo "$GH_REPO" --target "$SOURCE" --title 'chat-DS for Android v2.0.1' --notes-file v2.0.1.md --latest
+      - name: Align earlier release titles without moving tags or replacing their files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit v2.0 --repo "$GH_REPO" --title 'chat-DS for Android v2.0' --notes-file v2.0.md
+          gh release edit v1.0.0 --repo "$GH_REPO" --title 'chat-DS for Android v1.0.0'
