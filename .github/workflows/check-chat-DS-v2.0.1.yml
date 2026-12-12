@@ -1,0 +1,43 @@
+name: Check chat-DS v2.0.1 site and APK
+on:
+  push:
+    branches: [android-v2.0.1]
+    paths: [.github/workflows/check-chat-DS-v2.0.1.yml]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the deployed mobile site and all its assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          agent='Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'
+          site='https://yyhy110421.github.io/DS-chat-demo-android/'
+          mkdir -p assets
+          while read -r hash path; do
+            request="$path"
+            if [[ "$path" == "index.html" ]]; then request=""; fi
+            curl -A "$agent" -fsSL --retry 3 "$site$request?version=2.0.1" -o "$path"
+            printf '%s  %s\n' "$hash" "$path" | sha256sum --check
+          done <<'CHECKSUMS'
+          5a2490e87dec9378d623bd76229d9274f56e962c36615c3f6d996eb8f37d34b2 assets/alpine.webp
+          fc53668cc4e6ba61e999c73284f60739e08fb994da8d8fa8de221451048f0b43 assets/attach.webp
+          82dd1fff945b7bb882c55cf3925ba5d80f10b0323996f8d71f1a964199930fbc assets/compress.webp
+          ff8b2d4dc77dad2812b9affa51ea3a13969461d17a90e48eb1b88e3bdb8fa70e assets/cover-zh.jpg
+          c230506a0bc63a607302f1eef8d1e260063985087f0380a668e6ee5668186c5e assets/dark.webp
+          952538dd77c65a961e9b2f0ecdfd3a4dbd067ba312aa05970edf8e6f9d1d24b2 assets/history.webp
+          1b4569e6ac2d4ea79b9e42a5bff4ec8ee98a35f3f36a6cbc175b0916c0452523 assets/light.webp
+          e149e715a44a6bbfb1572c3d8ed450ffc1e42a81208a40d4319c10a117c34b75 assets/settings.webp
+          a3fdceba5c6bdcf02569d0dbc5aa962cab7143ea19dea8eed3a9a1879d803ef7 index.html
+          5236a8f0d6bb5ef0200529a8d4d35acea08ca1f5c9ae111b1fda600833f8fa00 intro.js
+          426ee66f19697320904c99dfd329c1a1e867bc82a4e9f66c3c52e1974b434c8a style.css
+          CHECKSUMS
+          grep -Fq 'width=device-width' index.html
+          grep -Fq '<b>chat-DS</b>' index.html
+          grep -Fq 'href="https://github.com/Yyhy110421/DS-chat-demo-android/releases/download/v2.0.1/chat-DS-v2.0.1.apk"' index.html
+      - name: Verify the public Android download against the signed build
+        run: |
+          curl -fsSL --retry 3 'https://github.com/Yyhy110421/DS-chat-demo-android/releases/download/v2.0.1/chat-DS-v2.0.1.apk' -o 'chat-DS-v2.0.1.apk'
+          printf '%s  %s\n' '6cbcd9a8414132ea671f8b77a002257dc6761a40f3087fb79dd0a805bfe4c099' 'chat-DS-v2.0.1.apk' | sha256sum --check
