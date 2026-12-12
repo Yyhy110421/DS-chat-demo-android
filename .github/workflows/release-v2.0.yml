@@ -1,4 +1,4 @@
-name: Publish DS Chat Android v2.0
+name: Publish chat-DS Android v2.0
 on:
   push:
     branches: [android-v2.0]
@@ -34,4 +34,4 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release create v2.0 "$APK" SHA256SUMS.txt --repo "$GH_REPO" --target "$SOURCE" --title 'DS Chat for Android v2.0' --notes-file release.md --latest
+          gh release create v2.0 "$APK" SHA256SUMS.txt --repo "$GH_REPO" --target "$SOURCE" --title 'chat-DS for Android v2.0' --notes-file release.md --latest

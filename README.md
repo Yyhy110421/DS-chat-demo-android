@@ -1,4 +1,4 @@
-# DS Chat for Android · v2.0
+# chat-DS for Android · v2.0
 
 [下载已签名的 Android 安装包](https://github.com/Yyhy110421/DS-chat-demo-android/raw/refs/heads/android-v2.0/deepseek-chat-demo-v2.0.apk)　·　[产品介绍](https://yyhy110421.github.io/DS-chat-demo-android/)　·　[版本说明](https://github.com/Yyhy110421/DS-chat-demo-android/blob/main/releases/v2.0.md)
 
