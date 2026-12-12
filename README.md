@@ -1,25 +1,100 @@
-# chat-demo
+<p align="center">
+  <strong>English</strong>　·　<a href="README.zh-CN.md">简体中文</a>
+</p>
 
-English | [简体中文](README.zh-CN.md)
+[![DS Chat for Android v2.0 — Pick up where you left off.](docs/intro/assets/cover-en.jpg)](https://yyhy110421.github.io/DS-chat-demo-android/)
 
-A static chat demo powered by the DeepSeek API. No application backend is required: the browser connects directly to the configured API service.
+<h1 align="center">DS Chat for Android</h1>
+<p align="center"><em>v2.0 preview · This release is pending. The app source on main is v1.8.</em></p>
+<p align="center">
+  An independent client based on <a href="https://github.com/deepseek-ai/chat-demo">deepseek-ai/chat-demo</a>. Bring your own DeepSeek API key.
+</p>
+<p align="center">
+  <strong><a href="https://yyhy110421.github.io/DS-chat-demo-android/">Interactive preview</a></strong>　·　<a href="https://github.com/Yyhy110421/DS-chat-demo-android/releases">Published releases</a>　·　<a href="releases/v2.0.md">Preview notes (中文)</a>　·　<a href="#start">Install</a>　·　<a href="#build">Build</a>
+</p>
 
-You can [try the app online](https://deepseek-ai.github.io/chat-demo/) or download the archive from [Releases](https://github.com/deepseek-ai/deepseek-chat-demo/releases), extract it, and double-click `index.html` to use it locally without installation or a build. Enter your API key in Settings before your first chat.
+## Same spot tomorrow. How do I catch the glow?
 
-## Getting started
+Yesterday you picked a vantage point. Today you checked the forecast. On the way out the door, you have one last question about the shot.
 
-Install Node.js 22.12+ and pnpm, then run:
+Open the original chat and ask. Once a conversation gets long, choose which earlier turns to summarize and keep recent messages in full. You can still scroll back to the original advice.
+
+![Four screens from v2.0 with sample data, showing a chat, attachments, history and voice settings.](docs/intro/assets/walkthrough-en.jpg)
+
+| When you want to… | In DS Chat |
+| --- | --- |
+| Resume a long conversation | Choose how far back the summary should cover. After an interruption, retry only the unfinished sections. |
+| Compare two photos | Replace a photo in a sent prompt. Switch branches to compare replies and revisit the original image. |
+| Find your shot list | Search titles and messages. Pin the chat so it stays within easy reach. |
+| Capture a thought | Tap the microphone to request access. Edit the transcript before sending or listen to a reply. |
+
+[Download the offline preview](https://github.com/Yyhy110421/DS-chat-demo-android/archive/refs/heads/gh-pages.zip), unzip it and open `index.html` in your browser. The demo uses sample chats and needs no API key. The walkthrough and some in-app controls, including context compression, are in Chinese.
+
+<a id="start"></a>
+
+## Installing v2.0 when available
+
+1. Look for **v2.0** and `deepseek-chat-demo-v2.0.apk` on [GitHub Releases](https://github.com/Yyhy110421/DS-chat-demo-android/releases). If that version is missing, it hasn't been published yet. Requires Android 7.0 or later. The download is about 1.98 MB.
+2. **Install over the previous build** if it has the same signature. Uninstalling, clearing app data or reimporting history may discard compression progress.
+3. Enter your own key in **Settings → API Key**. API usage is billed to your account.
+
+> To resume a summary, return to the original chat and branch. Choose **上下文 → 重试未完成的部分** to retry unfinished sections. Keep the existing summary in place.
+
+## Usage and development
+
+<details>
+<summary><strong>Chat, formatting and appearance</strong></summary>
+
+- Manage multiple chats with automatic titles, renaming, pinning and bulk deletion. Edit prompts, regenerate replies and switch between branches.
+- Stream replies, use deep thinking, search the web, read links and follow source citations. Stop generation or continue eligible replies.
+- Attach files from the camera, gallery or file picker. In a browser, paste or drag files into the chat. The mobile composer shows a live audio spectrum when recording.
+- View Markdown, highlighted code, KaTeX math and Mermaid diagrams.
+- Switch between English and Simplified Chinese, change themes, adjust location settings and import or export chat history.
+
+</details>
+
+<details>
+<summary><strong>Local storage, exports and deletion</strong></summary>
+
+The app bundles its interface in an Android WebView. Your API key and preferences are kept in localStorage. IndexedDB holds conversations and original attachments. Data is isolated by browser profile and site origin. Sending messages, summarizing chats, uploading attachments or using speech features sends the relevant content to your configured API service.
+
+History ZIPs contain conversations, branches, pin order and locally available original images. Back up other attachments separately. Exports exclude your key, settings and compression progress. **After confirmation and validation, importing replaces all local chats and attachments.** See the [archive format (Chinese)](src/services/chat/history/README.md).
+
+**Settings → Data → Delete all chats** clears all local chats, original attachments and unsent drafts after confirmation. It stops ongoing replies and returns you to a new chat. It preserves your key and settings. Previously uploaded files remain on the API service.
+
+</details>
+
+<a id="build"></a>
+
+<details>
+<summary><strong>Build the APK or run the web app</strong></summary>
+
+### Build the Android app
+
+Use Windows, Node.js 22.12+, PowerShell 7, JDK 17, Android SDK Platform 34, and Build Tools 34.0.0. Adjust the toolchain and staging paths in [build-apk.ps1](build-apk.ps1) for your machine.
+
+```powershell
+npm ci
+node scripts/build-esbuild.mjs
+.\build-apk.ps1
+```
+
+Local builds use the debug key in the toolchain directory. A newly generated key cannot update the signed APK from this repository. Keep signing keys and personal API keys out of Git.
+
+### Run the web app
+
+Install Node.js 22.12+ and pnpm.
 
 ```sh
-git clone https://github.com/deepseek-ai/chat-demo.git
-cd chat-demo
+git clone https://github.com/Yyhy110421/DS-chat-demo-android.git
+cd DS-chat-demo-android
 pnpm install
 pnpm dev
 ```
 
-Open http://localhost:8090.
+Open [localhost:8090](http://localhost:8090).
 
-To build the static site:
+Run this command to build a static site.
 
 ```sh
 pnpm build
@@ -27,23 +102,10 @@ pnpm build
 
 The output is written to `dist/`. Deploy it to a static web server or open `dist/index.html` directly. Opening the file directly requires browser support for storage on `file://` pages and an API service that permits their cross-origin requests.
 
-## Features
+</details>
 
-- Multiple conversations with automatic titles, renaming, and deletion; edit prompts, regenerate replies, and switch between message branches.
-- Streaming replies, deep thinking, smart search, link reading, and source citations; stop generation or continue eligible replies.
-- Upload, paste, or drag and drop attachments; use voice input and read replies aloud. A live audio spectrum appears in the first row of the input area while recording on mobile.
-- Markdown, syntax highlighting, KaTeX math, and Mermaid diagrams.
-- Simplified Chinese and English, light and dark themes, mobile layouts, location settings, and chat history import and export.
-
-## Data and storage
-
-Your API key and settings are stored in the browser's localStorage. Conversations and original attachments are stored in IndexedDB. Local data is isolated by browser profile and site origin. Sending messages, uploading attachments, and using speech features sends the relevant content to the configured API service.
-
-History import and export in Settings use ZIP archives. After confirmation and successful validation, importing replaces all local conversations and attachments. Exports include conversations and locally available original images, but exclude API keys, settings, and original non-image attachments. See the [history import/export documentation (Chinese)](src/services/chat/history/README.md) for the archive format and preservation details.
-
-Settings → Data → Delete all chats clears all local conversations, original attachments, and unsent drafts after confirmation. It stops ongoing replies and returns to a new chat. Your API key and settings are preserved; files already uploaded to the API service are not deleted.
-
-## Development
+<details>
+<summary><strong>Commands, API configuration and source layout</strong></summary>
 
 | Command       | Description                  |
 | ------------- | ---------------------------- |
@@ -70,6 +132,8 @@ src/
   utils/               Shared utilities
 ```
 
+</details>
+
 ## License
 
-[MIT](LICENSE). The build copies the license to `dist/LICENSE`; include it when distributing the app. Third-party dependencies are subject to their own licenses.
+[MIT](LICENSE). The build copies the license to `dist/LICENSE`. Include it when distributing the app. Third-party dependencies are subject to their own licenses.
